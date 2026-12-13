@@ -90,6 +90,7 @@ class FakeBabelr:
                 return 200, self.agents
             self.agents.append({"id": "a1", "preferredUsername": body["username"]})
             assert body["username"] == "wren" and body["displayName"] == "Wren"
+            assert body["memberKind"] == "daemon"
             return 201, {"id": "a1"}
         if path == "/servers/s1/agents":
             return 201, {}
