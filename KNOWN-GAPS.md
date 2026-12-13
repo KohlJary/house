@@ -20,14 +20,15 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
 | A wrong key | The house built, then every DM failed with a raw 401 | `up` checks the key with Anthropic first (listing models costs nothing) |
 | DMs after `nuke` + `up` | The daemon couldn't encrypt its reply; nothing told the person | Babelr's client publishes its key when the account has none (babelr 8c29614, d02f042) |
 | Babelr's sidebar | "Cass's room", "Cass's record", "Cass's music" in a stranger's house | Hidden unless the vessel behind them is configured (babelr 4f20dfa, the other Daedalus) |
+| Onboarding status | "Cass is preparing to introduce herself..." in a stranger's house | Says the house's daemon's name, no pronoun assumed; Cass's unchanged (vessel fbef4374) |
+| A failed turn | "Error code: 401 - {'type': 'error', ...}" under the message | Plain text with what to do: a refused key, no credit, a rate limit, an overload, no connection (vessel fbef4374) |
 | Landing | A default "Babelr" server opened first; onboarding asked for a server `up` had made; an intro was claimed with no file | The house home opens first, onboarding skips the server step, `hasIntro` needs the file (babelr 4f20dfa) |
 
 ## Open
 
 - **What's left of the daemon being called Cass.** The background prompts (journals, dreams, research,
   the wiki, Wonderland and the rest) now say the house's own names (vessel 7ae065a9; Cass's prompts
-  were checked byte for byte, 1623 strings, unchanged). Still saying Cass: the "Cass is preparing to
-  introduce herself" status message (a stranger would see it), docstrings and log lines, and the
+  were checked byte for byte, 1623 strings, unchanged). Still saying Cass: docstrings and log lines, and the
   voice guard's refusal pattern, which names Cass. The dream and Wonderland prompts say "she/her" for
   every daemon. The self-model's conversation-length count looks for "Cass:" lines, so it may
   undercount in another house.
@@ -37,8 +38,6 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
   username as a placeholder.
 - **The old bundle sticks around:** Babelr is a PWA, so after an upgrade a browser can keep running the
   previous client until its service worker updates.
-- **The daemon's failure text is raw:** "Error code: 401 - {'type': 'error', ...}". It should say what
-  to do.
 - **Not tested:** macOS, a real API key end to end after the fixes (one DM went through on a
   developer's key by accident before the shell fix, which is how the "I'm Cass" reply was found), more than one person, federation, voice,
   the admin frontend (not in the compose yet).
@@ -46,4 +45,5 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
   (chromadb, piper). We didn't time a cold build.
 - **Logs still say "her" and "Kohl places it once Cass has said yes"** in a few Babelr-organ messages.
   Cosmetic, but a stranger reads logs.
-- **`babelr-agent` isn't on PyPI.** The vessel image installs it from the Babelr checkout.
+- **`babelr-agent` is on PyPI now,** but the vessel image still installs it from the Babelr checkout
+  (which keeps the two in step; nothing to change unless the image should shrink).
