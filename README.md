@@ -49,5 +49,5 @@ dependencies).
 
 ## Status
 
-First cut, 2026-11-20. Tested from a clean clone on Linux (Arch, docker 28.5). See `KNOWN-GAPS.md` for
+First cut, 2026-11-20. Tested from a clean clone on Linux (Arch, docker 28.5). The long version, with every piece and how to federate, is `docs/STACK.md`. See `KNOWN-GAPS.md` for
 every place we've seen it break, and what we did about it. MIT licensed (`LICENSE`).

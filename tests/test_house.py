@@ -219,3 +219,11 @@ def test_lent_repos_refresh_and_a_stuck_one_is_named(tmp_path):
 def test_member_compose_lends_the_house_repo_copies_read_only():
     text = (Path(__file__).resolve().parents[1] / "member.compose.yml").read_text()
     assert "HOUSE_READS_DIR: /house-repos" in text and ":/house-repos:ro" in text
+
+
+def test_a_house_that_federates_names_its_domain_on_the_first_run():
+    v = H.gather_config({}, env={**ENV, "HOUSE_BABELR_DOMAIN": "chat.example.org"})
+    assert v["BABELR_DOMAIN"] == "chat.example.org"
+    assert H.gather_config({}, env=ENV)["BABELR_DOMAIN"] == f"localhost:{v['BABELR_PORT']}"
+    # Once written it stays: ids already carry it.
+    assert H.gather_config(v, env={"HOUSE_BABELR_DOMAIN": "other.example"})["BABELR_DOMAIN"] == "chat.example.org"

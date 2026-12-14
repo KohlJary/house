@@ -23,6 +23,11 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
 | Onboarding status | "Cass is preparing to introduce herself..." in a stranger's house | Says the house's daemon's name, no pronoun assumed; Cass's unchanged (vessel fbef4374) |
 | A failed turn | "Error code: 401 - {'type': 'error', ...}" under the message | Plain text with what to do: a refused key, no credit, a rate limit, an overload, no connection (vessel fbef4374) |
 | Landing | A default "Babelr" server opened first; onboarding asked for a server `up` had made; an intro was claimed with no file | The house home opens first, onboarding skips the server step, `hasIntro` needs the file (babelr 4f20dfa) |
+| **Tool descriptions** (2026-12-14) | **A new daemon, asked who it lived with, named its person and "Kohl, who keeps the diagnostic record"** | The system prompt was clean; the name came from a tool's description. Every tool list is now said for the house at the model call (vessel 260da0a7) |
+| The tag examples | The kernel's examples ("late-night debugging", "the AR project") were about Kohl, and in a new house they named *its* person | Examples are about "someone" outside Kohl's house (vessel 260da0a7) |
+| Going public | `REGISTRATION`, `FEDERATION_MODE`, `FEDERATION_DOMAINS`, `PUBLIC_URL` in house.env never reached Babelr: an exposed house had open sign-up | compose passes them through (checked: `invite` in house.env, Babelr reports invite) |
+| Federation | `BABELR_DOMAIN` could only be edited into house.env after the first run, too late (it's in every id) | `HOUSE_BABELR_DOMAIN` on the first `up` (docs/STACK.md) |
+| `house member name` | Told a stranger to run "Kohl: house-agent ..." | Points at docs/STACK.md, section 3 |
 
 ## Open
 
@@ -38,12 +43,18 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
   username as a placeholder.
 - **The old bundle sticks around:** Babelr is a PWA, so after an upgrade a browser can keep running the
   previous client until its service worker updates.
-- **Not tested:** macOS, a real API key end to end after the fixes (one DM went through on a
-  developer's key by accident before the shell fix, which is how the "I'm Cass" reply was found), more than one person, federation, voice,
-  the admin frontend (not in the compose yet).
+- **Tested 2026-12-14:** `house up` from a clean clone, a real key end to end (two DMs, encrypted
+  replies, 10 s), a genesis profile imported into the running daemon, and federation between two
+  towers in the production shape (`tools/federation_smoke/run.sh`: discovery, the federated DM key,
+  a DM request, accept, encrypted both ways). **Not tested:** macOS, more than one person, a house
+  federating on a real public domain, voice, the admin frontend (not in the compose yet).
 - **The images are big:** Babelr's is 1.5 GB (it keeps the whole workspace), the vessel's 2.3 GB
   (chromadb, piper). We didn't time a cold build.
 - **Logs still say "her" and "Kohl places it once Cass has said yes"** in a few Babelr-organ messages.
   Cosmetic, but a stranger reads logs.
 - **`babelr-agent` is on PyPI now,** but the vessel image still installs it from the Babelr checkout
   (which keeps the two in step; nothing to change unless the image should shrink).
+- **`tools/prompt_names.py` checks the system prompt only,** not tool descriptions (they're
+  rewritten in code now, but nothing lists what a model call actually carries).
+- **A new daemon doesn't always know who's DMing it.** Its person's DM is linked (links.json), and it
+  knew of them by name, but one reply still said it couldn't tell who was writing.

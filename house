@@ -37,7 +37,7 @@ STATE_FILE = HERE / "house.state.json"
 SRC = HERE / "src"
 SOURCES = {
     "babelr": "https://github.com/KohlJary/babelr.git",
-    "vessel": "https://github.com/KohlJary/project-cass.git",
+    "vessel": "https://github.com/KohlJary/daemon-core.git",
 }
 AGENT_SCOPES = ["channels:read", "channels:post", "dms:read", "dms:post", "dms:open", "keys:write"]
 RESERVED_NAMES = {"cass", "cassandra", "kohl", "robokohl", "daedalus", "claude"}
@@ -137,7 +137,9 @@ def gather_config(existing: dict[str, str], env=os.environ) -> dict[str, str]:
     v.setdefault("JWT_SECRET_KEY", secrets.token_urlsafe(48))
     for k, d in (("BABELR_PORT", "3000"), ("VESSEL_PORT", "8000"), ("HOUSE_SERVER", "House")):
         v.setdefault(k, env.get(f"HOUSE_{k}") or env.get(k) or d)
-    v.setdefault("BABELR_DOMAIN", f"localhost:{v['BABELR_PORT']}")
+    # The name other towers reach this one at. It's in every ActivityPub id Babelr makes,
+    # so set it before the first run if you'll federate (docs/STACK.md); it can't move later.
+    v.setdefault("BABELR_DOMAIN", env.get("HOUSE_BABELR_DOMAIN") or f"localhost:{v['BABELR_PORT']}")
     v.setdefault("HOUSE_PROJECT", env.get("HOUSE_PROJECT") or "house")
     return v
 
@@ -559,8 +561,8 @@ def cmd_member_name(args) -> None:
     save_member(args.slug, values)
     member_compose(values, "up", "-d")
     wait_healthy(f"http://127.0.0.1:{values['MEMBER_PORT']}/health", got["name"], 300)
-    say(f"{got['name']} is themselves now. To bring them into Babelr, make their account "
-        f"(Kohl: house-agent {daemon_username(got['name'])} \"{got['name']}\" ...), then "
+    say(f"{got['name']} is themselves now. To bring them into Babelr, make their agent account "
+        f"and a token (@{daemon_username(got['name'])}; docs/STACK.md, section 3), then "
         f"./house member join {args.slug} < token")
 
 

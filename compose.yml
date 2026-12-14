@@ -37,6 +37,13 @@ services:
       # shape in Babelr's packages/shared/src/types/house.ts). None ships: every line is
       # written by the member who says it, so a new house starts without one.
       HOUSE_INTRO_PATH: /house-intro/intro.json
+      # For a house reachable from outside (docs/STACK.md): set these in house.env, then
+      # ./house up. Empty means Babelr's own default (open sign-up, open federation).
+      REGISTRATION: ${REGISTRATION:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      FEDERATION_MODE: ${FEDERATION_MODE:-open}
+      FEDERATION_DOMAINS: ${FEDERATION_DOMAINS:-}
     volumes:
       - uploads:/app/uploads
       - ./intro:/house-intro:ro
