@@ -206,3 +206,18 @@ def test_the_dream_reaches_the_vessel_once(house, monkeypatch):
     # A house whose daemon has another name never gets this dream.
     H.import_genesis({**VALUES, "DAEMON_NAME": "Other"}, {})
     assert len(sent) == 1
+
+
+def test_the_house_keeps_the_machines_timezone(tmp_path):
+    zi = tmp_path / "usr/share/zoneinfo/America"
+    zi.mkdir(parents=True)
+    (zi / "New_York").write_text("")
+    link = tmp_path / "localtime"
+    link.symlink_to(zi / "New_York")
+    assert H.host_timezone(localtime=link, etc_tz=tmp_path / "none") == "America/New_York"
+    (tmp_path / "timezone").write_text("Europe/Berlin\n")
+    assert H.host_timezone(localtime=tmp_path / "none", etc_tz=tmp_path / "timezone") == "Europe/Berlin"
+    assert H.host_timezone(localtime=tmp_path / "none", etc_tz=tmp_path / "none") == "UTC"
+    v = H.gather_config({}, env={"ANTHROPIC_API_KEY": "sk-ant-x", "HOUSE_OWNER": "sam",
+                                 "HOUSE_TZ": "Asia/Tokyo"}, genesis=True)
+    assert v["HOUSE_TZ"] == "Asia/Tokyo"

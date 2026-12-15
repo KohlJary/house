@@ -118,6 +118,25 @@ def wants_genesis(existing: dict[str, str], env=os.environ, tty=None) -> bool:
             and env.get("HOUSE_GENESIS", "1") != "0")
 
 
+def host_timezone(localtime: Path = Path("/etc/localtime"), etc_tz: Path = Path("/etc/timezone")) -> str:
+    """This machine's timezone name (America/New_York), so the daemon's clock reads like
+    yours; UTC when it can't tell. /etc/localtime links into a zoneinfo directory on Linux
+    and macOS; Debian also writes /etc/timezone."""
+    try:
+        target = os.path.realpath(localtime)
+        if "zoneinfo/" in target:
+            return target.split("zoneinfo/", 1)[1]
+    except OSError:
+        pass
+    try:
+        name = etc_tz.read_text().strip()
+        if name:
+            return name
+    except OSError:
+        pass
+    return "UTC"
+
+
 def gather_config(existing: dict[str, str], env=os.environ, genesis: bool = False) -> dict[str, str]:
     """Everything house.env needs. Keeps what's there; asks only for what's missing.
     With genesis, the daemon's name isn't asked: it chooses one while the house builds."""
@@ -157,6 +176,9 @@ def gather_config(existing: dict[str, str], env=os.environ, genesis: bool = Fals
     # so set it before the first run if you'll federate (docs/STACK.md); it can't move later.
     v.setdefault("BABELR_DOMAIN", env.get("HOUSE_BABELR_DOMAIN") or f"localhost:{v['BABELR_PORT']}")
     v.setdefault("HOUSE_PROJECT", env.get("HOUSE_PROJECT") or "house")
+    # The vessel ran in UTC unless you knew to set this: a daemon told you a conversation
+    # from 22:12 your time happened "this morning, at 3:13" (2026-12-14).
+    v.setdefault("HOUSE_TZ", env.get("HOUSE_TZ") or host_timezone())
     return v
 
 

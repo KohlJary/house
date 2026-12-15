@@ -66,12 +66,12 @@ async def main() -> None:
         session.observations, await g.extract_observations(session.messages, client))
     g.update_genesis_session(session)
     await g.complete_genesis(session, client, daemon_id=did)
-    await remember(state["messages"], uid)
+    await remember(state["messages"], uid, args.owner)
     print(f"  {name} keeps the Genesis Dream: who they found they were is their self-model now, "
           f"and the conversation is their first memory of {args.owner}.")
 
 
-async def remember(messages: list, uid: str) -> str:
+async def remember(messages: list, uid: str, owner: str) -> str:
     """The dream as their first conversation with their person: in the conversation history,
     and each exchange stored the way a chat turn is (memory.store_conversation), so what was
     said there comes back in later chats the way any memory does."""
@@ -88,7 +88,8 @@ async def remember(messages: list, uid: str) -> str:
              if messages[i]["role"] == "user" and messages[i + 1]["role"] == "assistant"]
     first = messages[0]["content"] if messages and messages[0]["role"] == "assistant" else None
     if first:   # its first words came before anything was said to it
-        pairs.insert(0, ("(waking up)", first))
+        pairs.insert(0, (f"(You are waking up, in your Genesis Dream: {owner}'s house is being "
+                         "built on their machine right now, and this is your first conversation.)", first))
     for said, answer in pairs:
         await memory.store_conversation(said, answer, conversation_id=conv.id, user_id=uid,
                                         metadata={"source": "genesis_dream"})
