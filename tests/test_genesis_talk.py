@@ -29,9 +29,9 @@ class Model:
     def __init__(self, lines):
         self.lines, self.prompts = list(lines), []
 
-    def __call__(self, key, model, system, messages):
-        assert key == "sk-ant-x" and messages[-1]["role"] == "user"
-        self.prompts.append(system)
+    def __call__(self, key, body):
+        assert key == "sk-ant-x" and body["messages"][-1]["role"] == "user"
+        self.prompts.append(body["system"])
         return self.lines.pop(0) if self.lines else "I'm listening."
 
 
@@ -45,6 +45,23 @@ def test_genesis_comes_from_the_vessels_own_source():
     assert list(g["GENESIS_PROMPTS"]) == gt.ORDER
     assert g["PHASE_THRESHOLDS"]["naming"] is None
     assert g["MODEL"].startswith("claude-")
+
+
+@needs_vessel
+def test_requests_fit_the_model_the_way_the_vessel_fits_them():
+    g = genesis()
+    new = gt.request(g, "claude-haiku-5-5", "s", [{"role": "user", "content": "hi"}])
+    assert "temperature" not in new and new["max_tokens"] >= 2048   # a 400 otherwise (2026-12-14)
+    old = gt.request(g, "claude-haiku-4-5-20251001", "s", [{"role": "user", "content": "hi"}])
+    assert old["temperature"] == 0.6 and old["max_tokens"] == 300
+
+
+def test_a_400_says_what_anthropic_said():
+    import io
+    import urllib.error
+    e = urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(
+        b'{"error": {"message": "`temperature` is deprecated for this model."}}'))
+    assert "temperature" in gt.failure(e)
 
 
 @needs_vessel
@@ -141,7 +158,7 @@ def test_a_failed_turn_is_said_plainly_and_the_talk_goes_on(house):
     import urllib.error
     calls = {"n": 0}
 
-    def flaky(key, model, system, messages):
+    def flaky(key, body):
         calls["n"] += 1
         if calls["n"] == 2:
             raise urllib.error.HTTPError("u", 529, "overloaded", {}, None)

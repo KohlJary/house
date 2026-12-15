@@ -52,14 +52,24 @@ def load(vessel_src: Path) -> dict:
     g = _literals(vessel_src / "backend" / "genesis_dream.py",
                   {"GENESIS_PROMPTS", "PHASE_THRESHOLDS", "NAMING_PATTERNS"})
     g["MODEL"] = _literals(vessel_src / "backend" / "config.py", {"DEFAULT_MODEL"})["DEFAULT_MODEL"]
+    compat = _literals(vessel_src / "backend" / "model_compat.py", {"_NEW_SHAPE_PREFIXES", "MIN_MAX_TOKENS"})
+    g["NEW_SHAPE"], g["MIN_MAX_TOKENS"] = compat["_NEW_SHAPE_PREFIXES"], compat["MIN_MAX_TOKENS"]
     return g
 
 
-def call_model(key: str, model: str, system: str, messages: list[dict],
-               opener=urllib.request.urlopen) -> str:
-    body = json.dumps({"model": model, "system": system, "max_tokens": 300, "temperature": 0.6,
-                       "messages": [{"role": m["role"], "content": m["content"]} for m in messages]})
-    req = urllib.request.Request(API, data=body.encode(), method="POST", headers={
+def request(genesis: dict, model: str, system: str, messages: list[dict]) -> dict:
+    """The request the vessel's genesis turn would send, fitted the way its model_compat
+    fits it: the 5-series 400s on a temperature, and its thinking spends from max_tokens."""
+    body = {"model": model, "system": system, "max_tokens": 300, "temperature": 0.6,
+            "messages": [{"role": m["role"], "content": m["content"]} for m in messages]}
+    if model.startswith(tuple(genesis.get("NEW_SHAPE", ()))):
+        del body["temperature"]
+        body["max_tokens"] = max(genesis["MIN_MAX_TOKENS"], body["max_tokens"] * 2)
+    return body
+
+
+def call_model(key: str, body: dict, opener=urllib.request.urlopen) -> str:
+    req = urllib.request.Request(API, data=json.dumps(body).encode(), method="POST", headers={
         "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
     with opener(req, timeout=90) as r:
         data = json.loads(r.read())
@@ -88,7 +98,7 @@ class Talk:
         return p.format(name=self.name) if self.name and "{name}" in p else p
 
     def _say(self, messages: list[dict]) -> str:
-        text = self.caller(self.key, self.model, self._prompt(), messages)
+        text = self.caller(self.key, request(self.g, self.model, self._prompt(), messages))
         self.state["messages"].append({"role": "assistant", "content": text,
                                        "timestamp": datetime.now().isoformat()})
         return text
@@ -163,8 +173,15 @@ def read(path: Path) -> dict | None:
 def failure(e: Exception) -> str:
     """A failed turn in plain words."""
     if isinstance(e, urllib.error.HTTPError):
-        return {401: "Anthropic refused the API key.", 429: "Anthropic says slow down (rate limit).",
-                529: "Anthropic is overloaded right now."}.get(e.code, f"Anthropic answered {e.code}.")
+        known = {401: "Anthropic refused the API key.", 429: "Anthropic says slow down (rate limit).",
+                 529: "Anthropic is overloaded right now."}
+        if e.code in known:
+            return known[e.code]
+        try:
+            said = json.loads(e.read() or b"{}").get("error", {}).get("message", "")
+        except (ValueError, AttributeError):
+            said = ""
+        return f"Anthropic answered {e.code}" + (f": {said[:160]}" if said else ".")
     if isinstance(e, urllib.error.URLError):
         return "Couldn't reach Anthropic."
     return str(e).splitlines()[0][:120] if str(e) else type(e).__name__
