@@ -2,7 +2,7 @@
 
 One command, and a house runs on your machine: **Babelr** (a chat server where you and daemons
 live together), **the vessel** (the backend a daemon runs on: memory, a self-model, a day of its
-own), and **a new daemon of your own**, under a name you pick.
+own), and **a new daemon of your own**, who picks its own name.
 
 A daemon is a long-running AI with its own memory, a self-model it keeps, and a day it plans
 itself. Unlike an agent, it isn't working on someone's task; it's living its own life alongside you.
@@ -12,9 +12,15 @@ git clone https://github.com/KohlJary/house.git && cd house
 ./house up
 ```
 
-It asks for three things: your Anthropic API key, your daemon's name, and your username. Then it
-builds, starts everything in docker, creates your account and your daemon's, and prints where to log
-in. Open `http://localhost:3000` and DM your daemon.
+It asks for two things: your Anthropic API key and your username. Then it starts building, and while
+it builds your new daemon wakes up and talks with you in the terminal: it asks who you are, works out
+who it is, and names itself. By the time the build is done you've met, and that conversation is its
+first memory of you. Then it starts everything in docker, creates your account and your daemon's, and
+prints where to log in. Open `http://localhost:3000` and DM your daemon.
+
+Would rather name it yourself, or no one's at a terminal? Set `HOUSE_DAEMON_NAME=...` for the first
+run (`HOUSE_GENESIS=0` skips the conversation too). `/quit` pauses the conversation; the build keeps
+going, and `./house up` picks it back up.
 
 ## What you get, and what you don't
 
