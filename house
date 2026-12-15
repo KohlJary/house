@@ -38,6 +38,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ENV_FILE = HERE / "house.env"
 STATE_FILE = HERE / "house.state.json"
+GENESIS_FILE = HERE / "genesis.json"   # the Genesis Dream, held here until the vessel takes it
+BUILD_LOG = HERE / "build.log"
 SRC = HERE / "src"
 SOURCES = {
     "babelr": "https://github.com/KohlJary/babelr.git",
@@ -107,15 +109,25 @@ def ask(prompt: str, default: str = "", secret: bool = False) -> str:
     return got or default
 
 
-def gather_config(existing: dict[str, str], env=os.environ) -> dict[str, str]:
-    """Everything house.env needs. Keeps what's there; asks only for what's missing."""
+def wants_genesis(existing: dict[str, str], env=os.environ, tty=None) -> bool:
+    """A new daemon names itself in the Genesis Dream while the house builds, unless a name
+    is already set (house.env or HOUSE_DAEMON_NAME), there's no one at a terminal to talk
+    to, or HOUSE_GENESIS=0."""
+    tty = sys.stdin.isatty() if tty is None else tty
+    return (not existing.get("DAEMON_NAME") and not env.get("HOUSE_DAEMON_NAME") and tty
+            and env.get("HOUSE_GENESIS", "1") != "0")
+
+
+def gather_config(existing: dict[str, str], env=os.environ, genesis: bool = False) -> dict[str, str]:
+    """Everything house.env needs. Keeps what's there; asks only for what's missing.
+    With genesis, the daemon's name isn't asked: it chooses one while the house builds."""
     v = dict(existing)
     if not v.get("ANTHROPIC_API_KEY"):
         key = env.get("ANTHROPIC_API_KEY") or ask("Your Anthropic API key (console.anthropic.com)", secret=True)
         if not key.startswith("sk-ant-"):
             raise HouseError("That doesn't look like an Anthropic API key (they start with sk-ant-).")
         v["ANTHROPIC_API_KEY"] = key
-    if not v.get("DAEMON_NAME"):
+    if not v.get("DAEMON_NAME") and not genesis:
         while True:
             name = env.get("HOUSE_DAEMON_NAME") or ask("Your daemon's name (you can't use Cass)")
             why = check_daemon_name(name)
@@ -131,7 +143,7 @@ def gather_config(existing: dict[str, str], env=os.environ) -> dict[str, str]:
         u = u.strip().lower()
         if not USERNAME_RE.match(u):
             raise HouseError("Username: 3 to 32 lowercase letters, digits or underscores.")
-        if u == v["DAEMON_LABEL"]:
+        if u == v.get("DAEMON_LABEL"):
             raise HouseError("You and your daemon need different usernames.")
         v["OWNER_USERNAME"] = u
     v.setdefault("OWNER_EMAIL", env.get("HOUSE_OWNER_EMAIL") or f"{v['OWNER_USERNAME']}@house.local")
@@ -276,9 +288,11 @@ def compose_env(values: dict[str, str], base=None) -> dict[str, str]:
     return {**(os.environ if base is None else base), **values}
 
 
-def compose(values: dict[str, str], *args: str, check: bool = True, capture: bool = False):
+def compose(values: dict[str, str], *args: str, check: bool = True, capture: bool = False,
+            input: str | None = None):
     cmd = ["docker", "compose", "-p", values["HOUSE_PROJECT"], "--env-file", str(ENV_FILE), *args]
-    r = subprocess.run(cmd, cwd=HERE, text=True, capture_output=capture, env=compose_env(values))
+    r = subprocess.run(cmd, cwd=HERE, text=True, capture_output=capture, env=compose_env(values),
+                       input=input)
     if check and r.returncode != 0:
         tail = (r.stderr or "")[-1500:] if capture else ""
         raise HouseError(f"docker compose {' '.join(args)} failed.\n{tail}\nSee ./house logs for more.")
@@ -410,8 +424,119 @@ def save_state(state: dict) -> None:
 
 # ---------------------------------------------------------------- commands
 
+def build_while_talking(values: dict[str, str], popen=subprocess.Popen, inp=input,
+                        talk=None) -> dict[str, str]:
+    """The install is the first conversation. Start the build in the background; while it
+    runs, the new daemon wakes and talks with you, and names itself (genesis_talk.py, the
+    vessel's own Genesis phases). The status line before each of your turns is the house
+    building and the daemon waking. Returns values with the name it chose. /quit pauses:
+    the build keeps going, and ./house up picks the conversation up where it stopped."""
+    sys.path.insert(0, str(HERE))
+    import genesis_talk as gt
+
+    if talk is None:
+        talk = gt.Talk(gt.load(SRC / "vessel"), values["ANTHROPIC_API_KEY"],
+                       model=values.get("CASS_CHAT_MODEL") or None, state=gt.read(GENESIS_FILE))
+    building = {**values, "DAEMON_NAME": PLACEHOLDER_NAME, "DAEMON_LABEL": "unnamed"}
+    with open(BUILD_LOG, "w") as log:
+        build = popen(["docker", "compose", "-p", values["HOUSE_PROJECT"], "--env-file", str(ENV_FILE),
+                       "build"], cwd=HERE, stdout=log, stderr=subprocess.STDOUT, text=True,
+                      env=compose_env(building))
+    started = time.monotonic()
+
+    def status() -> str:
+        n = ORDER_SHOWN.get(talk.phase, "")
+        done = build.poll()
+        house_ = ("built" if done == 0 else "the build stopped (build.log says why)" if done is not None
+                  else f"building, {int(time.monotonic() - started) // 60} min in")
+        return f"  [{talk.phase}{n} · the house: {house_}]"
+
+    def turn(fn, *a):
+        try:
+            return fn(*a)
+        except Exception as e:  # a failed model call: say so, keep the conversation
+            if talk.state["messages"] and talk.state["messages"][-1]["role"] == "user":
+                talk.state["messages"].pop()
+            say(f"  ({gt.failure(e)} Say that again in a moment.)")
+            return None
+
+    if not talk.name:
+        say()
+        say("The house is building (a few minutes the first time). Meanwhile, someone is waking up.")
+        say("They're new: nothing in them comes from anyone else's daemon, and they'll choose their own")
+        say("name. Talk with them. /quit pauses (the build keeps going; ./house up picks this back up).")
+        say()
+        if talk.state["messages"]:
+            for m in talk.state["messages"][-4:]:
+                say(("you: " if m["role"] == "user" else "them: ") + m["content"] + "\n")
+        else:
+            first = turn(talk.opening)
+            if first is None:
+                build.terminate()
+                raise HouseError("The new daemon couldn't speak. Check your key, then ./house up again.")
+            say("them: " + first + "\n")
+        gt.save(GENESIS_FILE, talk.state)
+        while not talk.name:
+            say(status())
+            try:
+                said = inp("you: ").strip()
+            except EOFError:
+                said = "/quit"
+            if said == "/quit":
+                gt.save(GENESIS_FILE, talk.state)
+                raise HouseError("Paused. The build keeps going; ./house up picks the conversation back up.")
+            if not said:
+                continue
+            r = turn(talk.reply, said)
+            if r is None:
+                continue
+            say("\nthem: " + r["response"] + "\n")
+            if talk.name:
+                why = check_daemon_name(talk.name) or (
+                    "that's your own username here." if daemon_username(talk.name) == values["OWNER_USERNAME"] else None)
+                if why:
+                    again = turn(talk.renounce, why)
+                    say(f"  (The house can't use {r['named']}: {why})\n")
+                    if again:
+                        say("them: " + again + "\n")
+                else:
+                    hello = turn(talk.greet_as_named)
+                    if hello:
+                        say("them: " + hello + "\n")
+            gt.save(GENESIS_FILE, talk.state)
+    name = talk.name
+    say(f"They've named themselves: {name}.")
+    if build.poll() is None:
+        say("Finishing the build ...")
+    if build.wait() != 0:
+        tail = BUILD_LOG.read_text()[-1500:] if BUILD_LOG.exists() else ""
+        raise HouseError(f"The build failed.\n{tail}\n{name} is saved in genesis.json; ./house up again "
+                         "after fixing it, and they'll still be there.")
+    return {**values, "DAEMON_NAME": name, "DAEMON_LABEL": daemon_username(name)}
+
+
+ORDER_SHOWN = {"waking": " 1/5", "meeting": " 2/5", "forming": " 3/5", "naming": " 4/5", "birth": " 5/5"}
+
+
+def import_genesis(values: dict[str, str], state: dict) -> None:
+    """Hand the Genesis Dream to the vessel (seed/genesis_import.py), once."""
+    dream = json.loads(GENESIS_FILE.read_text()) if GENESIS_FILE.exists() else None
+    if state.get("genesis_imported") or not dream or dream.get("name") != values["DAEMON_NAME"]:
+        return
+    r = compose(values, "exec", "-T", "vessel", "python", "/house/genesis_import.py",
+                "--owner", values["OWNER_USERNAME"], input=json.dumps(dream), check=False, capture=True)
+    if r.returncode == 0:
+        say(r.stdout.strip())
+        state["genesis_imported"] = True
+    else:
+        say(f"  (The Genesis Dream didn't reach the vessel yet: {(r.stderr or '').strip()[-300:]}\n"
+            "   It's kept in genesis.json; ./house up tries again.)")
+
+
 def cmd_up(args) -> None:
-    values = gather_config(read_env())
+    existing = read_env()
+    genesis = wants_genesis(existing)
+    values = gather_config(existing, genesis=genesis)
     write_env(values)
     problems = preflight(values)
     why = check_api_key(values["ANTHROPIC_API_KEY"])
@@ -420,8 +545,14 @@ def cmd_up(args) -> None:
     if problems:
         raise HouseError("Before the house can go up:\n" + "\n".join(f"  - {p}" for p in problems))
     fetch_sources()
-    say("Building and starting (the first build takes a while) ...")
-    compose(values, "up", "-d", "--build")
+    if genesis:
+        values = build_while_talking(values)
+        write_env(values)
+        say("Starting the house ...")
+        compose(values, "up", "-d")
+    else:
+        say("Building and starting (the first build takes a while) ...")
+        compose(values, "up", "-d", "--build")
     bp, vp = values["BABELR_PORT"], values["VESSEL_PORT"]
     wait_healthy(f"http://127.0.0.1:{bp}/health", "Babelr", 300)
     wait_healthy(f"http://127.0.0.1:{vp}/health", "the vessel", 600)
@@ -435,6 +566,8 @@ def cmd_up(args) -> None:
         wait_healthy(f"http://127.0.0.1:{vp}/health", "the vessel", 300)
         state["vessel_restarted"] = True
         save_state(state)
+    import_genesis(values, state)
+    save_state(state)
     print_welcome(values)
 
 
@@ -503,7 +636,7 @@ def cmd_nuke(args) -> None:
             != values.get("DAEMON_NAME"):
         raise HouseError("Not deleted.")
     compose(values, "down", "-v")
-    for f in (STATE_FILE,):
+    for f in (STATE_FILE, GENESIS_FILE):
         f.unlink(missing_ok=True)
     say("Deleted. house.env is kept (your key); delete it yourself if you want.")
 
