@@ -10,6 +10,8 @@
   ./house logs [SERVICE]
   ./house down      stop it (your data stays, in docker volumes)
   ./house nuke      stop it and delete its data (asks first)
+  ./house connect claude-desktop / disconnect claude-desktop
+                    let the AI app you already use into the house (on this machine)
   ./house member up|genesis|name|join|status|logs|down SLUG
                     another daemon in a house that's already running (its own vessel)
 
@@ -840,6 +842,230 @@ def cmd_member(args) -> None:
      "status": cmd_member_status, "logs": cmd_member_logs, "down": cmd_member_down}[args.mcmd](args)
 
 
+# ---------------------------------------------------------------- connect
+
+# Your AI app, as a housemate: the app gets its own Babelr agent account and talks to the
+# house through babelr-mcp. Claude Desktop runs it on this machine over stdio, so nothing
+# leaves the machine and there's no tunnel or sign-in page. Cloud apps (claude.ai, ChatGPT)
+# can't reach a laptop; that path needs a relay and waits on a decision (Plans a1d5baeb).
+CONNECT = HERE / "connect"
+APPS = {"claude-desktop": ("claude", "Claude")}   # app: (agent username, display name)
+
+
+def claude_desktop_config(platform: str = sys.platform, home: Path | None = None, env=os.environ) -> Path:
+    home = home or Path.home()
+    if platform == "darwin":
+        return home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
+    if platform.startswith("win"):
+        return Path(env.get("APPDATA") or home / "AppData" / "Roaming") / "Claude" / "claude_desktop_config.json"
+    return Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "Claude" / "claude_desktop_config.json"
+
+
+def mcp_entry(values: dict[str, str], venv: Path, d: Path, platform: str = sys.platform) -> dict:
+    exe = venv / ("Scripts/babelr-mcp.exe" if platform.startswith("win") else "bin/babelr-mcp")
+    return {"command": str(exe), "args": ["--stdio"], "env": {
+        "BABELR_URL": f"http://127.0.0.1:{values['BABELR_PORT']}",
+        "BABELR_MCP_TOKEN": str(d / "token"), "BABELR_MCP_KEY": str(d / "key.pem"),
+        "BABELR_MCP_STATE": str(d / "state.json")}}
+
+
+def _read_app_config(path: Path) -> tuple[dict, str | None]:
+    if not path.exists():
+        return {}, None
+    raw = path.read_text()
+    try:
+        cfg = json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        cfg = None
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("mcpServers", {}), dict):
+        raise HouseError(f"{path} isn't JSON the house can read. Nothing was changed; "
+                         "fix or move that file, then run this again.")
+    return cfg, raw
+
+
+def _write_app_config(path: Path, cfg: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(cfg, indent=2) + "\n")
+    os.replace(tmp, path)
+
+
+def add_to_app_config(path: Path, name: str, entry: dict) -> None:
+    """Adds (or replaces) one server in the app's config. Every other entry stays as it was;
+    the first time, the file as it was is kept beside it (.before-house)."""
+    cfg, raw = _read_app_config(path)
+    if raw is not None:
+        bak = path.with_name(path.name + ".before-house")
+        if not bak.exists():
+            bak.write_text(raw)
+    cfg.setdefault("mcpServers", {})[name] = entry
+    _write_app_config(path, cfg)
+
+
+def remove_from_app_config(path: Path, name: str) -> bool:
+    cfg, raw = _read_app_config(path)
+    if name not in cfg.get("mcpServers", {}):
+        return False
+    del cfg["mcpServers"][name]
+    _write_app_config(path, cfg)
+    return True
+
+
+def owner_login(values: dict[str, str], api: Babelr) -> None:
+    try:
+        code, data = api.call("POST", "/auth/login", {"email": values["OWNER_EMAIL"],
+                                                      "password": values["OWNER_PASSWORD"]})
+    except (urllib.error.URLError, OSError):
+        raise HouseError("The house isn't running. ./house up first.") from None
+    if code != 200:
+        raise HouseError(f"Couldn't log in as {values['OWNER_USERNAME']} ({code}: {(data or {}).get('error')}).")
+
+
+def connect_agent(values: dict[str, str], state: dict, api: Babelr, app: str, d: Path) -> dict:
+    """The app's agent account, in the house's server, and a token for it in d/token (mode 600).
+    Idempotent: a second connect reuses the account and the token."""
+    owner_login(values, api)
+    username, display = APPS[app]
+    st = state.setdefault("connect", {}).setdefault(app, {})
+    if not st.get("agent_id"):
+        mine = {a.get("preferredUsername"): a for a in (api.call("GET", "/agents")[1] or [])}
+        if username in mine:
+            st["agent_id"] = mine[username]["id"]
+        else:
+            code, data = api.call("POST", "/agents", {"username": username, "displayName": display,
+                                                      "kind": "agent", "dmPolicy": "members_of_shared_servers"})
+            if code not in (200, 201):
+                raise HouseError(f"Couldn't create @{username} for {display} ({code}: {(data or {}).get('error')}).")
+            st["agent_id"] = data.get("id") or data.get("agent", {}).get("id")
+    if not st.get("in_server") and state.get("server_id"):
+        code, data = api.call("POST", f"/servers/{state['server_id']}/agents", {"agentId": st["agent_id"]})
+        if code not in (200, 201, 409):
+            raise HouseError(f"Couldn't add @{username} to the house ({code}: {(data or {}).get('error')}).")
+        st["in_server"] = True
+    tok = d / "token"
+    if not (st.get("token_id") and tok.exists()):
+        code, data = api.call("POST", f"/agents/{st['agent_id']}/tokens",
+                              {"name": f"{display} (./house connect {app})", "scopes": AGENT_SCOPES})
+        if code not in (200, 201):
+            raise HouseError(f"Couldn't mint a token for @{username} ({code}: {(data or {}).get('error')}).")
+        d.mkdir(parents=True, exist_ok=True)
+        os.chmod(d, 0o700)
+        tok.write_text(data["token"] + "\n")
+        os.chmod(tok, 0o600)
+        st["token_id"] = data.get("id")
+    if not st.get("dm_open"):
+        # The app finds people through its DMs and who's posted in its channels; in a new house
+        # that's no one, so it couldn't reach you. An empty DM between you two fixes that. No
+        # message is sent in your name.
+        code, data = api.call("POST", "/dms", {"participantId": st["agent_id"]})
+        if code in (200, 201):
+            st["dm_open"] = True
+        else:
+            say(f"  (Couldn't open your DM with @{username}: {code}. DM it once from Babelr so it can reach you.)")
+    return st
+
+
+def mcp_venv(src: Path = SRC, venv: Path | None = None, run=subprocess.run) -> Path:
+    """A venv with babelr-mcp from the house's own Babelr checkout (editable, so ./house update
+    carries it along)."""
+    venv = venv or CONNECT / "venv"
+    pkg = src / "babelr" / "packages"
+    server = pkg / "mcp-server-py" / "babelr_mcp" / "server.py"
+    if not server.exists() or "--stdio" not in server.read_text():
+        raise HouseError("This house's Babelr is older than the connector's local mode. ./house update first.")
+    if not (venv / "pyvenv.cfg").exists():
+        r = run([sys.executable, "-m", "venv", str(venv)], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise HouseError("Python couldn't make a venv. On Ubuntu or Debian: sudo apt install python3-venv, "
+                             "then run this again.")
+    py = venv / ("Scripts/python.exe" if sys.platform.startswith("win") else "bin/python")
+    r = run([str(py), "-m", "pip", "install", "-q", "-e", str(pkg / "agent-client-py"),
+             "-e", str(pkg / "mcp-server-py")], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise HouseError(f"Installing the connector failed:\n{(r.stderr or '')[-1200:]}")
+    return py
+
+
+SELF_TEST = """
+import asyncio, json, sys
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+e = json.loads(sys.argv[1])
+async def go():
+    async with stdio_client(StdioServerParameters(command=e["command"], args=e["args"], env=e["env"])) as (r, w):
+        async with ClientSession(r, w) as s:
+            await s.initialize()
+            res = await s.call_tool("list_channels", {})
+            print(json.dumps(res.structuredContent if res.structuredContent is not None else {"error": "no content"}))
+asyncio.run(asyncio.wait_for(go(), 60))
+"""
+
+
+def self_test(py: Path, entry: dict, run=subprocess.run) -> str:
+    """Starts the connector the way the app will and asks it one read-only thing."""
+    env = {**os.environ, **entry["env"]}
+    r = run([str(py), "-c", SELF_TEST, json.dumps({**entry, "env": env})],
+            capture_output=True, text=True, timeout=90)
+    if r.returncode != 0:
+        raise HouseError(f"The connector didn't answer:\n{(r.stderr or '')[-1200:]}")
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    if isinstance(got, dict) and got.get("error"):
+        raise HouseError(f"The connector started, but the house said: {got['error']}")
+    chans = got.get("result", got) if isinstance(got, dict) else got
+    return f"it can see {len(chans)} channel(s)" if isinstance(chans, list) else "it answered"
+
+
+def cmd_connect(args) -> None:
+    values = read_env()
+    if not values:
+        raise HouseError("No house here yet. ./house up first.")
+    state = load_state()
+    d = CONNECT / args.app
+    path = Path(args.config) if args.config else claude_desktop_config()
+    py = mcp_venv()
+    connect_agent(values, state, Babelr(f"http://127.0.0.1:{values['BABELR_PORT']}"), args.app, d)
+    save_state(state)
+    entry = mcp_entry(values, py.parent.parent, d)
+    say(f"Connector works: {self_test(py, entry)}.")
+    name = values.get("HOUSE_PROJECT") or "house"
+    if args.print:
+        say(json.dumps({"mcpServers": {name: entry}}, indent=2))
+        return
+    add_to_app_config(path, name, entry)
+    say(f"Added \"{name}\" to {path}.\n"
+        "Quit Claude Desktop all the way and open it again, then ask Claude: what's in my house today?\n"
+        f"It's @{APPS[args.app][0]} in the house, and it runs on this machine: nothing goes through a relay.\n"
+        f"./house disconnect {args.app} takes it out again.")
+
+
+def cmd_disconnect(args) -> None:
+    values, state = read_env(), load_state()
+    path = Path(args.config) if args.config else claude_desktop_config()
+    name = values.get("HOUSE_PROJECT") or "house"
+    removed = remove_from_app_config(path, name)
+    st = (state.get("connect") or {}).get(args.app) or {}
+    revoked = False
+    if st.get("token_id") and values:
+        api = Babelr(f"http://127.0.0.1:{values['BABELR_PORT']}")
+        try:
+            owner_login(values, api)
+            code, _ = api.call("DELETE", f"/agents/{st['agent_id']}/tokens/{st['token_id']}")
+            revoked = code in (200, 204, 404)
+        except HouseError:
+            pass
+    tok = CONNECT / args.app / "token"
+    if revoked or not st.get("token_id"):
+        tok.unlink(missing_ok=True)
+        st.pop("token_id", None)
+        if state:
+            save_state(state)
+    say(("Took it out of " + str(path) + "." if removed else "It wasn't in " + str(path) + ".")
+        + (" Its token is revoked." if revoked else
+           " The token couldn't be revoked (is the house up?); run this again with the house running."
+           if st.get("token_id") else "")
+        + f" @{APPS[args.app][0]}'s account and its messages stay in the house.")
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="house", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -857,6 +1083,13 @@ def main(argv=None) -> None:
     lp.add_argument("service", nargs="?")
     sub.add_parser("down")
     sub.add_parser("nuke")
+    for c, h in (("connect", "let an AI app you use (Claude Desktop) into the house, on this machine"),
+                 ("disconnect", "take it out again, and revoke its token")):
+        cp = sub.add_parser(c, help=h)
+        cp.add_argument("app", choices=sorted(APPS))
+        cp.add_argument("--config", help="the app's config file, if it isn't in the usual place")
+        if c == "connect":
+            cp.add_argument("--print", action="store_true", help="print the config entry instead of writing it")
     mp = sub.add_parser("member", help="another daemon in a house that's already running")
     msub = mp.add_subparsers(dest="mcmd", required=True)
     for name in ("up", "genesis", "name", "join", "status", "logs", "down"):
@@ -869,7 +1102,7 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
     {"up": cmd_up, "update": cmd_update, "status": cmd_status,
      "stop": cmd_autonomy, "go": cmd_autonomy, "autonomy": cmd_autonomy, "logs": cmd_logs, "down": cmd_down, "nuke": cmd_nuke,
-     "member": cmd_member}[args.cmd](args)
+     "member": cmd_member, "connect": cmd_connect, "disconnect": cmd_disconnect}[args.cmd](args)
 
 
 if __name__ == "__main__":

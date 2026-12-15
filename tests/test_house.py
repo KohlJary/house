@@ -306,3 +306,107 @@ def test_stop_reaches_every_member_too(monkeypatch, tmp_path):
     monkeypatch.setattr(H, "member_compose", lambda v, *a, **k: bad)
     with pytest.raises(H.HouseError, match="eris, fifth"):
         H.cmd_autonomy(type("A", (), {"cmd": "stop", "piece": None, "what": None})())
+
+
+# ---------------------------------------------------------------- connect
+
+class ConnectBabelr:
+    """Just what connect needs: login, the owner's agents, server membership, tokens."""
+
+    def __init__(self, agents=None):
+        self.calls, self.agents = [], list(agents or [])
+
+    def call(self, method, path, body=None, token=None, ok=None):
+        self.calls.append((method, path))
+        if path == "/auth/login":
+            return 200, {}
+        if path == "/agents":
+            if method == "GET":
+                return 200, self.agents
+            assert body["username"] == "claude" and "memberKind" not in body   # a helper, not a daemon
+            self.agents.append({"id": "c1", "preferredUsername": "claude"})
+            return 201, {"id": "c1"}
+        if path == "/servers/s1/agents":
+            return 201, {}
+        if path == "/agents/c1/tokens":
+            assert "dms:read" in body["scopes"] and "agents:manage" not in body["scopes"]
+            return 201, {"id": "t1", "token": "tok-claude"}
+        if path == "/dms":
+            assert body == {"participantId": "c1"}
+            return 201, {"id": "dm1"}
+        if path == "/agents/c1/tokens/t1" and method == "DELETE":
+            return 200, {}
+        raise AssertionError((method, path))
+
+
+def test_connect_makes_a_helper_account_and_a_private_token_once(tmp_path):
+    v = H.gather_config({}, env=ENV)
+    state, api, d = {"server_id": "s1"}, ConnectBabelr(), tmp_path / "claude-desktop"
+    st = H.connect_agent(v, state, api, "claude-desktop", d)
+    assert st == {"agent_id": "c1", "in_server": True, "token_id": "t1", "dm_open": True}
+    assert (d / "token").read_text().strip() == "tok-claude"
+    assert (d / "token").stat().st_mode & 0o777 == 0o600 and d.stat().st_mode & 0o777 == 0o700
+    n = len(api.calls)
+    H.connect_agent(v, state, api, "claude-desktop", d)
+    assert api.calls[n:] == [("POST", "/auth/login")]   # nothing minted twice
+
+
+def test_connect_reuses_an_existing_claude_account(tmp_path):
+    v = H.gather_config({}, env=ENV)
+    api = ConnectBabelr([{"id": "c1", "preferredUsername": "claude"}])
+    H.connect_agent(v, {"server_id": "s1"}, api, "claude-desktop", tmp_path / "d")
+    assert ("POST", "/agents") not in api.calls
+
+
+def test_the_app_config_keeps_every_other_server_and_the_original(tmp_path):
+    path = tmp_path / "Claude" / "claude_desktop_config.json"
+    path.parent.mkdir()
+    original = '{"mcpServers": {"files": {"command": "x"}}, "theme": "dark"}'
+    path.write_text(original)
+    H.add_to_app_config(path, "house", {"command": "babelr-mcp", "args": ["--stdio"]})
+    cfg = __import__("json").loads(path.read_text())
+    assert cfg["theme"] == "dark" and cfg["mcpServers"]["files"] == {"command": "x"}
+    assert cfg["mcpServers"]["house"]["args"] == ["--stdio"]
+    assert (path.parent / "claude_desktop_config.json.before-house").read_text() == original
+    H.add_to_app_config(path, "house", {"command": "again"})   # the backup is the first original, kept
+    assert (path.parent / "claude_desktop_config.json.before-house").read_text() == original
+    assert H.remove_from_app_config(path, "house") is True
+    cfg = __import__("json").loads(path.read_text())
+    assert "house" not in cfg["mcpServers"] and "files" in cfg["mcpServers"]
+    assert H.remove_from_app_config(path, "house") is False
+
+
+def test_the_app_config_is_made_if_missing_and_never_overwritten_if_unreadable(tmp_path):
+    path = tmp_path / "new" / "claude_desktop_config.json"
+    H.add_to_app_config(path, "house", {"command": "c"})
+    assert "house" in __import__("json").loads(path.read_text())["mcpServers"]
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json")
+    with pytest.raises(SystemExit, match="Nothing was changed"):
+        H.add_to_app_config(bad, "house", {"command": "c"})
+    assert bad.read_text() == "{not json"
+
+
+def test_the_config_path_per_platform(tmp_path):
+    home = tmp_path
+    assert H.claude_desktop_config("darwin", home, {}) == \
+        home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
+    assert H.claude_desktop_config("win32", home, {"APPDATA": "C:/AD"}) == \
+        Path("C:/AD") / "Claude" / "claude_desktop_config.json"
+    assert H.claude_desktop_config("linux", home, {}) == home / ".config" / "Claude" / "claude_desktop_config.json"
+
+
+def test_the_entry_runs_the_local_mode_against_this_house(tmp_path):
+    v = H.gather_config({}, env={**ENV, "HOUSE_BABELR_PORT": "3100"})
+    e = H.mcp_entry(v, tmp_path / "venv", tmp_path / "d", platform="linux")
+    assert e["command"].endswith("venv/bin/babelr-mcp") and e["args"] == ["--stdio"]
+    assert e["env"]["BABELR_URL"] == "http://127.0.0.1:3100"
+    assert "ANTHROPIC_API_KEY" not in e["env"] and "OWNER_PASSWORD" not in str(e)
+
+
+def test_connect_refuses_a_babelr_without_the_local_mode(tmp_path):
+    srv = tmp_path / "babelr" / "packages" / "mcp-server-py" / "babelr_mcp"
+    srv.mkdir(parents=True)
+    (srv / "server.py").write_text("build().run(transport='streamable-http')")
+    with pytest.raises(SystemExit, match="./house update"):
+        H.mcp_venv(src=tmp_path, venv=tmp_path / "v", run=lambda *a, **k: pytest.fail("ran"))

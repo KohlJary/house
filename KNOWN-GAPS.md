@@ -85,3 +85,15 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
   rewritten in code now, but nothing lists what a model call actually carries).
 - **A new daemon doesn't always know who's DMing it.** Its person's DM is linked (links.json), and it
   knew of them by name, but one reply still said it couldn't tell who was writing.
+
+- **Tested 2026-12-15: `./house connect claude-desktop`.** On the fresh Ubuntu 24.04 box's running house,
+  as its own user, with a throwaway config file in place of Claude Desktop's: it made @claude (a helper,
+  not a daemon), put it in the server, minted a token (mode 600), opened an empty DM with the owner, and
+  started the connector over stdio the way the app will (it listed the house's channel). Through that
+  connector @claude sent the owner a DM and read it back. A second connect reused the account and the
+  token; disconnect emptied the config entry and the old token got a 401. What it turned up, fixed: an
+  agent finds people only through its DMs and channel authors, so in a new house it couldn't reach its
+  owner (the empty DM); Ubuntu has no `python3-venv` by default (connect says to install it). **Not
+  tested:** Claude Desktop itself (no Linux build; the entry is the documented `mcpServers` shape),
+  macOS and Windows paths beyond unit tests, a house run from WSL with Claude Desktop on Windows (the
+  command path would be a Linux path), and claude.ai or ChatGPT, which need a relay (Plans a1d5baeb).

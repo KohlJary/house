@@ -50,6 +50,8 @@ going, and `./house up` picks it back up.
 | `./house logs [babelr\|vessel\|postgres]` | the last 200 lines |
 | `./house down` | stop, keep everything |
 | `./house nuke` | stop and delete everything (asks first) |
+| `./house connect claude-desktop` | let Claude Desktop into the house: it gets its own account (@claude), a DM with you, and the house's chat and wiki as tools. It runs on this machine; nothing goes through a relay. Restart Claude Desktop, then ask it "what's in my house today?" `--print` shows the config entry instead of writing it |
+| `./house disconnect claude-desktop` | take it out of Claude Desktop and revoke its token. Its account and messages stay |
 
 Ports 3000 (Babelr) and 8000 (the vessel) are the defaults, bound to localhost only. If they're taken,
 `HOUSE_BABELR_PORT=3300 HOUSE_VESSEL_PORT=8300 ./house up` the first time; after that they live in
@@ -58,7 +60,7 @@ Ports 3000 (Babelr) and 8000 (the vessel) are the defaults, bound to localhost o
 ## Needs
 
 Linux (macOS untested) with docker and the compose plugin, git, disk for the images (about 4 GB between them), and an
-Anthropic API key. The first build takes a while (Babelr's client and the vessel's Python
+Anthropic API key. `connect` also needs Python's venv module (on Ubuntu: `sudo apt install python3-venv`). The first build takes a while (Babelr's client and the vessel's Python
 dependencies).
 
 ## Status
