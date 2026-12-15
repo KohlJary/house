@@ -315,11 +315,16 @@ class ConnectBabelr:
 
     def __init__(self, agents=None):
         self.calls, self.agents = [], list(agents or [])
+        self.revoked = set()   # token ids revoked (by disconnect, or from Babelr's AI apps tab)
 
     def call(self, method, path, body=None, token=None, ok=None):
         self.calls.append((method, path))
         if path == "/auth/login":
             return 200, {}
+        if path == "/agents/c1/tokens" and method == "GET":
+            ids = [f"t{i}" for i in range(getattr(self, "minted", 0) + 1)]
+            return 200, [{"id": i, "revokedAt": "2026-12-15T00:00:00Z" if i in self.revoked else None}
+                         for i in ids]
         if path == "/agents":
             if method == "GET":
                 return 200, self.agents
@@ -337,6 +342,7 @@ class ConnectBabelr:
             assert body == {"participantId": "c1"}
             return 201, {"id": "dm1"}
         if path.startswith("/agents/c1/tokens/t") and method == "DELETE":
+            self.revoked.add(path.rsplit("/", 1)[1])
             return 200, {}
         raise AssertionError((method, path))
 
@@ -351,7 +357,18 @@ def test_connect_makes_a_helper_account_and_a_private_token_once(tmp_path):
     assert (d / "token").stat().st_mode & 0o777 == 0o600 and d.stat().st_mode & 0o777 == 0o700
     n = len(api.calls)
     H.connect_agent(v, state, api, "claude-desktop", d)
-    assert api.calls[n:] == [("POST", "/auth/login")]   # nothing minted twice
+    assert api.calls[n:] == [("POST", "/auth/login"), ("GET", "/agents/c1/tokens")]   # nothing minted twice
+
+
+def test_connect_again_after_a_disconnect_from_babelr_mints_a_new_token(tmp_path):
+    # Babelr's Settings > AI apps revokes the token without touching the house's state or the
+    # token file; the next connect has to notice, not hand the app a dead token.
+    v = H.gather_config({}, env=ENV)
+    state, api, d = {"server_id": "s1"}, ConnectBabelr(), tmp_path / "claude-desktop"
+    H.connect_agent(v, state, api, "claude-desktop", d)
+    api.revoked.add("t1")
+    st = H.connect_agent(v, state, api, "claude-desktop", d)
+    assert st["token_id"] == "t2" and (d / "token").read_text().strip() == "tok-claude-2"
 
 
 def test_an_older_connect_gets_the_plans_scope_and_its_old_token_revoked(tmp_path):
@@ -368,7 +385,7 @@ def test_an_older_connect_gets_the_plans_scope_and_its_old_token_revoked(tmp_pat
     assert api.calls.index(("POST", "/agents/c1/tokens")) < api.calls.index(("DELETE", "/agents/c1/tokens/t0"))
     n = len(api.calls)
     H.connect_agent(v, state, api, "claude-desktop", d)
-    assert api.calls[n:] == [("POST", "/auth/login")]
+    assert api.calls[n:] == [("POST", "/auth/login"), ("GET", "/agents/c1/tokens")]
 
 
 def test_connect_reuses_an_existing_claude_account(tmp_path):
@@ -430,3 +447,28 @@ def test_connect_refuses_a_babelr_without_the_local_mode(tmp_path):
     (srv / "server.py").write_text("build().run(transport='streamable-http')")
     with pytest.raises(SystemExit, match="./house update"):
         H.mcp_venv(src=tmp_path, venv=tmp_path / "v", run=lambda *a, **k: pytest.fail("ran"))
+
+
+def test_a_venv_left_without_pip_is_made_again(tmp_path):
+    # python3-venv missing: venv writes pyvenv.cfg, then fails at pip. After the person installs
+    # the package, connect has to start over, not reuse the half-made venv.
+    src, venv, made = tmp_path / "src", tmp_path / "v", []
+    server = src / "babelr" / "packages" / "mcp-server-py" / "babelr_mcp" / "server.py"
+    server.parent.mkdir(parents=True)
+    server.write_text("--stdio")
+    venv.mkdir()
+    (venv / "pyvenv.cfg").write_text("home = /usr/bin\n")
+
+    def run(cmd, **k):
+        if cmd[1:3] == ["-m", "venv"]:
+            made.append(cmd)
+            assert not (venv / "pyvenv.cfg").exists()   # the half-made one is gone first
+            (venv / "lib" / "python3" / "site-packages" / "pip").mkdir(parents=True)
+            (venv / "pyvenv.cfg").write_text("")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    H.mcp_venv(src=src, venv=venv, run=run)
+    assert len(made) == 1
+    H.mcp_venv(src=src, venv=venv, run=run)
+    assert len(made) == 1   # a whole venv is reused
+

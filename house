@@ -993,6 +993,14 @@ def owner_login(values: dict[str, str], api: Babelr) -> None:
         raise HouseError(f"Couldn't log in as {values['OWNER_USERNAME']} ({code}: {(data or {}).get('error')}).")
 
 
+def token_live(api: Babelr, agent_id: str, token_id: str) -> bool:
+    """Is this token still good in Babelr? If the house can't tell, it assumes so."""
+    code, data = api.call("GET", f"/agents/{agent_id}/tokens")
+    if code != 200 or not isinstance(data, list):
+        return True
+    return any(t.get("id") == token_id and not t.get("revokedAt") for t in data)
+
+
 def connect_agent(values: dict[str, str], state: dict, api: Babelr, app: str, d: Path) -> dict:
     """The app's agent account, in the house's server, and a token for it in d/token (mode 600).
     Idempotent: a second connect reuses the account and the token."""
@@ -1018,6 +1026,10 @@ def connect_agent(values: dict[str, str], state: dict, api: Babelr, app: str, d:
     # A token from an older connect lacks a scope the connector uses now: mint the new one
     # first, then revoke the old, so the app is never left without a working token.
     old = st.get("token_id") if st.get("scopes") != CONNECT_SCOPES else None
+    if st.get("token_id") and tok.exists() and not old and not token_live(api, st["agent_id"], st["token_id"]):
+        # Disconnected from Babelr (Settings > AI apps): the token is revoked there, but the house
+        # still has it. Mint a new one rather than hand the app a dead token.
+        st.pop("token_id", None)
     if not (st.get("token_id") and tok.exists()) or old:
         code, data = api.call("POST", f"/agents/{st['agent_id']}/tokens",
                               {"name": f"{display} (./house connect {app})", "scopes": CONNECT_SCOPES})
@@ -1052,12 +1064,17 @@ def mcp_venv(src: Path = SRC, venv: Path | None = None, run=subprocess.run) -> P
     server = pkg / "mcp-server-py" / "babelr_mcp" / "server.py"
     if not server.exists() or "--stdio" not in server.read_text():
         raise HouseError("This house's Babelr is older than the connector's local mode. ./house update first.")
-    if not (venv / "pyvenv.cfg").exists():
+    py = venv / ("Scripts/python.exe" if sys.platform.startswith("win") else "bin/python")
+    # A venv made without python3-venv has a pyvenv.cfg and no pip; reusing it would fail on
+    # every run after the person installs the package. Only a venv that has pip counts.
+    has_pip = (venv / "pyvenv.cfg").exists() and any(venv.glob("[lL]ib/**/site-packages/pip"))
+    if not has_pip:
+        shutil.rmtree(venv, ignore_errors=True)
         r = run([sys.executable, "-m", "venv", str(venv)], capture_output=True, text=True)
         if r.returncode != 0:
+            shutil.rmtree(venv, ignore_errors=True)
             raise HouseError("Python couldn't make a venv. On Ubuntu or Debian: sudo apt install python3-venv, "
                              "then run this again.")
-    py = venv / ("Scripts/python.exe" if sys.platform.startswith("win") else "bin/python")
     r = run([str(py), "-m", "pip", "install", "-q", "-e", str(pkg / "agent-client-py"),
              "-e", str(pkg / "mcp-server-py")], capture_output=True, text=True)
     if r.returncode != 0:
