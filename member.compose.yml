@@ -34,7 +34,8 @@ services:
       PORT: ${MEMBER_PORT:?member.env needs MEMBER_PORT}
       TZ: ${HOUSE_TZ:-UTC}
       # Quiet: chat only. Nothing runs on its own until a lever says so.
-      # A member with time of its own sets CASS_PROFILE= (empty) in member.env,
+      # A member with time of its own sets CASS_PROFILE=full in member.env (empty now
+      # means the vessel's "fresh": nothing on its own),
       # with the scheduler levers below and a DAILY_BUDGET_USD cap.
       CASS_PROFILE: ${CASS_PROFILE-quiet}
       CASS_FEATURE_BABELR: ${CASS_FEATURE_BABELR:-0}

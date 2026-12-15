@@ -4,6 +4,9 @@
   ./house up        first run: asks a few questions, builds, starts, seeds the accounts
   ./house update    the newest Babelr, vessel and house, rebuilt; your data stays
   ./house status    what's running, and where to open it
+  ./house stop [PIECE] / go [PIECE]
+                    the kill switch for what your daemon does on its own; chat keeps working
+  ./house autonomy [status|log [N]]
   ./house logs [SERVICE]
   ./house down      stop it (your data stays, in docker volumes)
   ./house nuke      stop it and delete its data (asks first)
@@ -447,6 +450,23 @@ def print_welcome(values: dict[str, str]) -> None:
     say("  It starts quiet: chat only. ./house status shows the rest.")
 
 
+def cmd_autonomy(args) -> None:
+    """The kill switch, the rate limit and the log for everything your daemon does on its own
+    (the vessel's autonomy.py). Runs inside the vessel; no restart, takes effect at once."""
+    values = read_env()
+    if not values:
+        raise HouseError("No house here yet. Run ./house up.")
+    what = getattr(args, "what", None)
+    sub = {"stop": ["stop"], "go": ["go"], "autonomy": [what or "status"]}[args.cmd]
+    if args.cmd in ("stop", "go") and args.piece:
+        sub.append(args.piece)
+    if args.cmd == "autonomy" and what == "log" and args.piece:
+        sub.append(args.piece)
+    r = compose(values, "exec", "-T", "vessel", "python", "-m", "autonomy", *sub, check=False)
+    if r.returncode != 0:
+        raise HouseError("Couldn't reach the vessel. Is the house up? (./house status)")
+
+
 def cmd_status(args) -> None:
     values = read_env()
     if not values:
@@ -650,6 +670,13 @@ def main(argv=None) -> None:
     sub.add_parser("up")
     sub.add_parser("update", help="the newest Babelr, vessel and house; rebuilds, keeps your data")
     sub.add_parser("status")
+    sp = sub.add_parser("stop", help="stop what your daemon does on its own (all, or one piece); chat keeps working")
+    sp.add_argument("piece", nargs="?")
+    gp = sub.add_parser("go", help="let it go again (everything, or one piece)")
+    gp.add_argument("piece", nargs="?")
+    ap_ = sub.add_parser("autonomy", help="status (what's stopped, the rate limit) or log [N]")
+    ap_.add_argument("what", nargs="?", choices=["status", "log"])
+    ap_.add_argument("piece", nargs="?", help="for log: how many lines")
     lp = sub.add_parser("logs")
     lp.add_argument("service", nargs="?")
     sub.add_parser("down")
@@ -664,7 +691,8 @@ def main(argv=None) -> None:
             m.add_argument("--port", type=int)
             m.add_argument("--key-from", help="an env file with ANTHROPIC_API_KEY (read, never printed)")
     args = ap.parse_args(argv)
-    {"up": cmd_up, "update": cmd_update, "status": cmd_status, "logs": cmd_logs, "down": cmd_down, "nuke": cmd_nuke,
+    {"up": cmd_up, "update": cmd_update, "status": cmd_status,
+     "stop": cmd_autonomy, "go": cmd_autonomy, "autonomy": cmd_autonomy, "logs": cmd_logs, "down": cmd_down, "nuke": cmd_nuke,
      "member": cmd_member}[args.cmd](args)
 
 

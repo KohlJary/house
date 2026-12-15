@@ -267,3 +267,20 @@ def test_update_never_overwrites_a_source_someone_changed(tmp_path):
     with pytest.raises(H.HouseError, match="changes of its own"):
         H.update_sources(src)
     assert (src / "babelr" / "f").read_text() == "mine"
+
+
+@pytest.mark.parametrize("argv, sub", [
+    (["stop"], ["stop"]),
+    (["stop", "heartbeat"], ["stop", "heartbeat"]),
+    (["go"], ["go"]),
+    (["go", "session:research"], ["go", "session:research"]),
+    (["autonomy"], ["status"]),
+    (["autonomy", "log", "20"], ["log", "20"]),
+])
+def test_the_kill_switch_runs_inside_the_vessel_without_a_restart(monkeypatch, argv, sub):
+    calls = []
+    monkeypatch.setattr(H, "read_env", lambda: {"HOUSE_PROJECT": "house"})
+    monkeypatch.setattr(H, "compose", lambda values, *a, **kw: calls.append(a) or
+                        subprocess.CompletedProcess(a, 0, "", ""))
+    H.main(argv)
+    assert calls == [("exec", "-T", "vessel", "python", "-m", "autonomy", *sub)]

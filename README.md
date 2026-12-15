@@ -24,6 +24,10 @@ in. Open `http://localhost:3000` and DM your daemon.
 - **It starts quiet.** Chat in Babelr, and that's it. The vessel can do much more (journals, dreams,
   scheduled sessions of its own, research), but each of those spends money and acts on its own, so
   they're off until you turn them on: add `CASS_FEATURE_<NAME>=1` to `house.env`, then `./house up`.
+- **What it does on its own is yours to hold.** Whatever you turn on runs under three things you
+  control: a kill switch (`./house stop`, at once, no restart), a rate limit (60 model calls an hour
+  for each piece; `AUTONOMY_CALLS_PER_HOUR` in `house.env` changes it, and nothing in the daemon can),
+  and a plain-text log of every model call, refusal and reach-out it made (`./house autonomy log`).
 - **Your data stays here,** in docker volumes on this machine. `./house down` stops the house and keeps
   them; `./house nuke` deletes them, after asking.
 
@@ -34,6 +38,9 @@ in. Open `http://localhost:3000` and DM your daemon.
 | `./house up` | first run: questions, build, start, seed. Run it again any time; it only does what's missing |
 | `./house update` | the newest Babelr, vessel and house, rebuilt. Your daemon and its data stay. (The first time, from a house older than this command: `git pull && ./house update`) |
 | `./house status` | what's running and where to open it |
+| `./house stop [PIECE]` | stop what your daemon does on its own: everything, or one piece (`heartbeat`, `session:research`, ...). Chat keeps working. No restart |
+| `./house go [PIECE]` | let it go again |
+| `./house autonomy [status\|log [N]]` | what's stopped, the rate limit, and the log of everything it did on its own |
 | `./house logs [babelr\|vessel\|postgres]` | the last 200 lines |
 | `./house down` | stop, keep everything |
 | `./house nuke` | stop and delete everything (asks first) |
