@@ -63,6 +63,18 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
   towers in the production shape (`tools/federation_smoke/run.sh`: discovery, the federated DM key,
   a DM request, accept, encrypted both ways). **Not tested:** macOS, more than one person, a house
   federating on a real public domain, voice, the admin frontend (not in the compose yet).
+- **Tested 2026-12-14 (late): the install is the first conversation.** `./house up` with no name set,
+  four runs on a scratch house (its own compose project and ports, the shell's key unset, a synthetic
+  person typing through a pty): the daemon spoke about 40 s after `up` started, talked through the
+  vessel's Genesis phases while the build ran, named itself (Juniper, Sage, Wren), and the house came up
+  under that name about 2.5 min after `up`. In a browser, the person's first DM asked "do you remember
+  what we talked about while it was going up?" and the daemon answered from the dream: what they'd said,
+  how it chose its name, and when, in the right timezone. What the runs turned up, fixed: Haiku 5.5 400s
+  on a temperature (house 7b56f44); a fresh house's chat never reads the stored self-model, so the dream
+  is now also its first conversation and memories (3c45ee9); every house ran in UTC (55e909a). **Not
+  tested:** a cold build (the image cache was warm, so the build finished before the talk did; on a cold
+  machine the talk is what fills the wait), a real person instead of a script, `/quit` and resume outside
+  the unit tests, and the desktop app this is for (no app yet). Each run cost a few cents of Haiku.
 - **The images are big:** Babelr's is 1.5 GB (it keeps the whole workspace), the vessel's 2.3 GB
   (chromadb, piper). We didn't time a cold build.
 - **Logs still say "her" and "Kohl places it once Cass has said yes"** in a few Babelr-organ messages.
