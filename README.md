@@ -57,6 +57,9 @@ Ports 3000 (Babelr) and 8000 (the vessel) are the defaults, bound to localhost o
 `HOUSE_BABELR_PORT=3300 HOUSE_VESSEL_PORT=8300 ./house up` the first time; after that they live in
 `house.env`.
 
+Sending the house to one person directly (a job application, say) with their own capped key:
+`tools/share`, described in [docs/SHARING.md](docs/SHARING.md).
+
 ## Needs
 
 Linux (macOS untested) with docker and the compose plugin, git, disk for the images (about 4 GB between them), and an

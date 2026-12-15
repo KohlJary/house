@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Direct-share installer: the house, bundled with one capped key for one recipient.
+
+Only for sharing directly with one person (a job application, say). Each recipient
+gets their own Anthropic key, made by hand in a Console workspace that has a monthly
+spend cap. If the bundle gets forwarded, the most it can cost is that cap, and the
+key's usage in the Console shows whether they ran it. When that application is over,
+revoke the key.
+
+    tools/share bundle "Ada at Example Co" --key-from ada.env --key-name share-ada --cap 20
+    tools/share list
+    tools/share revoke "Ada at Example Co"
+
+This script never makes or disables keys. The Console does that, so a person stays
+the one who decides what each key may spend. The ledger keeps a short hash of each
+key, never the key itself, so it can refuse to give one key to two people.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+LEDGER = Path(os.environ.get("HOUSE_SHARE_LEDGER")
+              or Path.home() / ".local" / "share" / "house-shares" / "shares.json")
+CONSOLE_KEYS = "https://console.anthropic.com/settings/keys"
+
+
+class ShareError(Exception):
+    pass
+
+
+def key_from_file(path: str | Path) -> str:
+    for line in Path(path).expanduser().read_text().splitlines():
+        if line.startswith("ANTHROPIC_API_KEY="):
+            key = line.split("=", 1)[1].strip().strip("'\"")
+            if key:
+                return key
+    raise ShareError(f"No ANTHROPIC_API_KEY line in {path}.")
+
+
+def key_hash(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def slug(name: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    if not s:
+        raise ShareError("The recipient needs a name with letters or numbers in it.")
+    return s[:40]
+
+
+def load_ledger(path: Path = LEDGER) -> list[dict]:
+    return json.loads(path.read_text()) if path.exists() else []
+
+
+def save_ledger(rows: list[dict], path: Path = LEDGER) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rows, indent=2) + "\n")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def own_keys(root: Path = HERE) -> set[str]:
+    """Keys this machine's own house runs on, which must never ship to someone else."""
+    out = set()
+    for f in (root / "house.env", Path.home() / "house" / "house.env"):
+        try:
+            out.add(key_from_file(f))
+        except (OSError, ShareError):
+            pass
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        out.add(os.environ["ANTHROPIC_API_KEY"])
+    return out
+
+
+def env_text(key: str, recipient: str, key_name: str, cap: float, today: str) -> str:
+    return (
+        f"# This house was shared with {recipient} on {today}.\n"
+        f"# The key below is theirs alone ({key_name}), capped at ${cap:g} a month,\n"
+        f"# and it will be revoked when that conversation is over. Please don't pass it on.\n"
+        f"ANTHROPIC_API_KEY={key}\n"
+    )
+
+
+def build_tarball(root: Path, out: Path, env: str, ref: str = "HEAD") -> None:
+    """git archive of the house at ref under house/, plus house/house.env (0600)."""
+    archive = subprocess.run(["git", "-C", str(root), "archive", "--format=tar",
+                              "--prefix=house/", ref], check=True, capture_output=True).stdout
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as raw, tarfile.open(fileobj=raw, mode="w:gz") as tar:
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as src:
+            for m in src.getmembers():
+                if m.name in ("house/house.env",):
+                    continue
+                tar.addfile(m, src.extractfile(m) if m.isfile() else None)
+        data = env.encode()
+        info = tarfile.TarInfo("house/house.env")
+        info.size, info.mode = len(data), 0o600
+        info.mtime = int(dt.datetime.now().timestamp())
+        tar.addfile(info, io.BytesIO(data))
+
+
+def bundle(recipient: str, key_file: str, key_name: str, cap: float, out_dir: Path,
+           root: Path = HERE, ledger: Path = LEDGER, today: str | None = None,
+           ref: str = "HEAD") -> Path:
+    if cap <= 0:
+        raise ShareError("--cap is the workspace's monthly spend limit in dollars; it has to be more than 0.")
+    key = key_from_file(key_file)
+    if key in own_keys(root):
+        raise ShareError("That's the key this house runs on. Make a new key for them in the capped workspace.")
+    rows = load_ledger(ledger)
+    h = key_hash(key)
+    for r in rows:
+        if r["key_hash"] == h:
+            raise ShareError(f"That key was already given to {r['recipient']}. One key per recipient: make another.")
+        if r["recipient"] == recipient and not r.get("revoked"):
+            raise ShareError(f"{recipient} already has an open share ({r['key_name']}). "
+                             "Revoke it first if you mean to replace it.")
+    today = today or dt.date.today().isoformat()
+    out = out_dir / f"house-for-{slug(recipient)}-{today}.tar.gz"
+    build_tarball(root, out, env_text(key, recipient, key_name, cap, today), ref)
+    rows.append({"recipient": recipient, "key_name": key_name, "key_hash": h, "cap_usd": cap,
+                 "shared": today, "bundle": str(out), "revoked": None})
+    save_ledger(rows, ledger)
+    return out
+
+
+def revoke(recipient: str, ledger: Path = LEDGER, today: str | None = None) -> dict:
+    rows = load_ledger(ledger)
+    open_ = [r for r in rows if r["recipient"] == recipient and not r.get("revoked")]
+    if not open_:
+        raise ShareError(f"No open share for {recipient}.")
+    for r in open_:
+        r["revoked"] = today or dt.date.today().isoformat()
+    save_ledger(rows, ledger)
+    return open_[-1]
+
+
+def listing(ledger: Path = LEDGER, today: dt.date | None = None) -> list[str]:
+    today = today or dt.date.today()
+    lines = []
+    for r in load_ledger(ledger):
+        if r.get("revoked"):
+            lines.append(f"  {r['recipient']}: {r['key_name']}, revoked {r['revoked']}")
+        else:
+            days = (today - dt.date.fromisoformat(r["shared"])).days
+            lines.append(f"  {r['recipient']}: {r['key_name']}, cap ${r['cap_usd']:g}/month, "
+                         f"open {days} day{'s' if days != 1 else ''}")
+    return lines
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="share", description=__doc__.split("\n\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("bundle", help="bundle the house with one recipient's capped key")
+    b.add_argument("recipient", help='who it is for, e.g. "Ada at Example Co"')
+    b.add_argument("--key-from", required=True, help="an env file with ANTHROPIC_API_KEY (read, never printed)")
+    b.add_argument("--key-name", required=True, help="the key's name in the Console, so you can find it to revoke")
+    b.add_argument("--cap", required=True, type=float, help="the workspace's monthly spend limit, in dollars")
+    b.add_argument("--out", default=str(Path.home() / "house-shares"), help="where the bundle goes")
+    sub.add_parser("list", help="every share, open or revoked")
+    r = sub.add_parser("revoke", help="mark a recipient's share over (then disable the key in the Console)")
+    r.add_argument("recipient")
+    a = p.parse_args(argv)
+    try:
+        if a.cmd == "bundle":
+            out = bundle(a.recipient, a.key_from, a.key_name, a.cap, Path(a.out).expanduser())
+            print(f"Bundle for {a.recipient}: {out}")
+            print("  They unpack it, cd house, and run ./house up. Their key is already in house.env.")
+            print(f"  Check the key's workspace (not the default one) has a ${a.cap:g} monthly limit before you send it.")
+            print("  When it's over: tools/share revoke, then disable the key in the Console.")
+        elif a.cmd == "list":
+            print("\n".join(listing()) or "  No shares yet.")
+        else:
+            row = revoke(a.recipient)
+            print(f"Marked {a.recipient}'s share revoked. Now disable {row['key_name']} at {CONSOLE_KEYS}")
+    except ShareError as e:
+        print(f"share: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
