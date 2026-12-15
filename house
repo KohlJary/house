@@ -463,8 +463,20 @@ def cmd_autonomy(args) -> None:
     if args.cmd == "autonomy" and what == "log" and args.piece:
         sub.append(args.piece)
     r = compose(values, "exec", "-T", "vessel", "python", "-m", "autonomy", *sub, check=False)
+    # stop and go reach every member's vessel too: one switch for the whole house.
+    unreached = []
+    if args.cmd in ("stop", "go"):
+        for slug in member_slugs():
+            say(f"Member {slug}:")
+            m = member_compose(member_values(slug), "exec", "-T", "vessel", "python", "-m", "autonomy",
+                               *sub, check=False)
+            if m.returncode != 0:
+                unreached.append(slug)
     if r.returncode != 0:
         raise HouseError("Couldn't reach the vessel. Is the house up? (./house status)")
+    if unreached:
+        raise HouseError(f"Couldn't reach member(s) {', '.join(unreached)}: their own switch is unchanged "
+                         f"(./house member status SLUG). Is each one up?")
 
 
 def cmd_status(args) -> None:
@@ -508,6 +520,11 @@ def member_dir(slug: str) -> Path:
     if not SLUG_RE.match(slug):
         raise HouseError("A member's slug is 2-31 lowercase letters, digits or hyphens (it's only a folder name).")
     return MEMBERS / slug
+
+
+def member_slugs() -> list[str]:
+    """Every member that has been set up here (members/<slug>/member.env)."""
+    return sorted(d.name for d in MEMBERS.iterdir() if (d / "member.env").exists()) if MEMBERS.is_dir() else []
 
 
 def member_values(slug: str) -> dict[str, str]:

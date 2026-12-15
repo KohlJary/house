@@ -277,10 +277,32 @@ def test_update_never_overwrites_a_source_someone_changed(tmp_path):
     (["autonomy"], ["status"]),
     (["autonomy", "log", "20"], ["log", "20"]),
 ])
-def test_the_kill_switch_runs_inside_the_vessel_without_a_restart(monkeypatch, argv, sub):
+def test_the_kill_switch_runs_inside_the_vessel_without_a_restart(monkeypatch, argv, sub, tmp_path):
     calls = []
+    monkeypatch.setattr(H, "MEMBERS", tmp_path)   # no members here (this machine's are real)
     monkeypatch.setattr(H, "read_env", lambda: {"HOUSE_PROJECT": "house"})
     monkeypatch.setattr(H, "compose", lambda values, *a, **kw: calls.append(a) or
                         subprocess.CompletedProcess(a, 0, "", ""))
     H.main(argv)
     assert calls == [("exec", "-T", "vessel", "python", "-m", "autonomy", *sub)]
+
+
+def test_stop_reaches_every_member_too(monkeypatch, tmp_path):
+    """./house stop was only the main vessel; a member's vessel kept running on its own."""
+    monkeypatch.setattr(H, "MEMBERS", tmp_path)
+    for slug in ("eris", "fifth"):
+        (tmp_path / slug).mkdir()
+        (tmp_path / slug / "member.env").write_text("ANTHROPIC_API_KEY=sk-ant-x\n")
+    (tmp_path / "half-made").mkdir()
+    monkeypatch.setattr(H, "read_env", lambda env=None: {"HOUSE_PROJECT": "house"})
+    calls = []
+    ok = subprocess.CompletedProcess([], 0)
+    monkeypatch.setattr(H, "compose", lambda v, *a, **k: calls.append(("house", a)) or ok)
+    monkeypatch.setattr(H, "member_compose", lambda v, *a, **k: calls.append((v["HOUSE_PROJECT"], a)) or ok)
+    H.cmd_autonomy(type("A", (), {"cmd": "stop", "piece": None, "what": None})())
+    assert [c[0] for c in calls] == ["house", "house-member-eris", "house-member-fifth"]
+    assert all(c[1][-1] == "stop" for c in calls)
+    bad = subprocess.CompletedProcess([], 1)
+    monkeypatch.setattr(H, "member_compose", lambda v, *a, **k: bad)
+    with pytest.raises(H.HouseError, match="eris, fifth"):
+        H.cmd_autonomy(type("A", (), {"cmd": "stop", "piece": None, "what": None})())
