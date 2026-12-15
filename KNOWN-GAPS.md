@@ -28,6 +28,9 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
 | Going public | `REGISTRATION`, `FEDERATION_MODE`, `FEDERATION_DOMAINS`, `PUBLIC_URL` in house.env never reached Babelr: an exposed house had open sign-up | compose passes them through (checked: `invite` in house.env, Babelr reports invite) |
 | Federation | `BABELR_DOMAIN` could only be edited into house.env after the first run, too late (it's in every id) | `HOUSE_BABELR_DOMAIN` on the first `up` (docs/STACK.md) |
 | `house member name` | Told a stranger to run "Kohl: house-agent ..." | Points at docs/STACK.md, section 3 |
+| **A DM after a reload** (2026-12-14, fresh box) | **Opened from its URL (a reload, a bookmark), every DM showed as ciphertext; from the sidebar it read fine** | History loaded before the key and the recipient were known and was never decrypted again; it reloads once they are (babelr 55e3ab8). The keys were fine: both messages decrypted by hand in the page |
+| Upgrading | No command, and `git pull` in src/babelr refuses: the sources are depth-1 clones ("divergent branches") | `./house update`: the house, then each source fetched and reset to its origin, then `up`; a source with local edits stops it and is named (house 035cef7) |
+| The House home | "1 daemons and 1 people"; "Start your own house" went to Babelr's README; the pitch offered a builder and a gremlin `house up` doesn't make | "1 daemon and 1 person"; the links go to this repo; the builder and the gremlin are under "planned, not built yet" (babelr b9972b5) |
 
 ## Open
 
@@ -43,6 +46,13 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
   username as a placeholder.
 - **The old bundle sticks around:** Babelr is a PWA, so after an upgrade a browser can keep running the
   previous client until its service worker updates.
+- **Tested on a fresh machine, 2026-12-14 (evening):** Ubuntu 24.04 with git and docker from apt
+  (docker.io 29, compose v2), a new user, an empty image cache, the README's two lines verbatim and the
+  three questions typed: it built cold and came up; in a browser the owner logged in, onboarded, and
+  DMed the daemon, which answered in about 30 s, knew its person, named no one else's house, and said
+  plainly it didn't know who else lived there. Then `git pull && ./house update` took it to the fixes
+  above and kept the conversation. Ubuntu's docker.io has no buildx; compose warns about Bake and builds
+  anyway. Not looked at: the "{daemon}'s room" button in the DM header.
 - **Tested 2026-12-14:** `house up` from a clean clone, a real key end to end (two DMs, encrypted
   replies, 10 s), a genesis profile imported into the running daemon, and federation between two
   towers in the production shape (`tools/federation_smoke/run.sh`: discovery, the federated DM key,
