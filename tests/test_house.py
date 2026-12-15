@@ -227,3 +227,43 @@ def test_a_house_that_federates_names_its_domain_on_the_first_run():
     assert H.gather_config({}, env=ENV)["BABELR_DOMAIN"] == f"localhost:{v['BABELR_PORT']}"
     # Once written it stays: ids already carry it.
     assert H.gather_config(v, env={"HOUSE_BABELR_DOMAIN": "other.example"})["BABELR_DOMAIN"] == "chat.example.org"
+
+
+def _git(*a, cwd):
+    subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True,
+                   env={"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                        "GIT_COMMITTER_EMAIL": "t@t", "PATH": "/usr/bin:/bin"})
+
+
+def _shallow_source(tmp_path):
+    """An upstream with two commits and a src/babelr made the way fetch_sources makes it."""
+    up = tmp_path / "upstream"
+    up.mkdir()
+    _git("init", "-q", "-b", "main", cwd=up)
+    for n in ("one", "two"):
+        (up / "f").write_text(n)
+        _git("add", "f", cwd=up)
+        _git("commit", "-q", "-m", n, cwd=up)
+    src = tmp_path / "src"
+    src.mkdir()
+    _git("clone", "-q", "--depth", "1", f"file://{up}", str(src / "babelr"), cwd=tmp_path)
+    return up, src
+
+
+def test_update_moves_a_shallow_source_that_git_pull_refuses(tmp_path):
+    up, src = _shallow_source(tmp_path)
+    (up / "f").write_text("three")
+    _git("commit", "-qam", "three", cwd=up)
+    assert H.update_sources(src) == ["babelr"]
+    assert (src / "babelr" / "f").read_text() == "three"
+    assert H.update_sources(src) == []
+
+
+def test_update_never_overwrites_a_source_someone_changed(tmp_path):
+    up, src = _shallow_source(tmp_path)
+    (src / "babelr" / "f").write_text("mine")
+    (up / "f").write_text("three")
+    _git("commit", "-qam", "three", cwd=up)
+    with pytest.raises(H.HouseError, match="changes of its own"):
+        H.update_sources(src)
+    assert (src / "babelr" / "f").read_text() == "mine"

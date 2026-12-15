@@ -32,6 +32,7 @@ in. Open `http://localhost:3000` and DM your daemon.
 | | |
 |---|---|
 | `./house up` | first run: questions, build, start, seed. Run it again any time; it only does what's missing |
+| `./house update` | the newest Babelr, vessel and house, rebuilt. Your daemon and its data stay. (The first time, from a house older than this command: `git pull && ./house update`) |
 | `./house status` | what's running and where to open it |
 | `./house logs [babelr\|vessel\|postgres]` | the last 200 lines |
 | `./house down` | stop, keep everything |
