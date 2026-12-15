@@ -518,19 +518,22 @@ def build_while_talking(values: dict[str, str], popen=subprocess.Popen, inp=inpu
 ORDER_SHOWN = {"waking": " 1/5", "meeting": " 2/5", "forming": " 3/5", "naming": " 4/5", "birth": " 5/5"}
 
 
-def import_genesis(values: dict[str, str], state: dict) -> None:
-    """Hand the Genesis Dream to the vessel (seed/genesis_import.py), once."""
+def import_genesis(values: dict[str, str], state: dict) -> bool:
+    """Hand the Genesis Dream to the vessel (seed/genesis_import.py), once. True if it went in
+    this time."""
     dream = json.loads(GENESIS_FILE.read_text()) if GENESIS_FILE.exists() else None
     if state.get("genesis_imported") or not dream or dream.get("name") != values["DAEMON_NAME"]:
-        return
+        return False
     r = compose(values, "exec", "-T", "vessel", "python", "/house/genesis_import.py",
                 "--owner", values["OWNER_USERNAME"], input=json.dumps(dream), check=False, capture=True)
     if r.returncode == 0:
         say(r.stdout.strip())
         state["genesis_imported"] = True
+        return True
     else:
         say(f"  (The Genesis Dream didn't reach the vessel yet: {(r.stderr or '').strip()[-300:]}\n"
             "   It's kept in genesis.json; ./house up tries again.)")
+        return False
 
 
 def cmd_up(args) -> None:
@@ -561,13 +564,14 @@ def cmd_up(args) -> None:
         state = seed(values, state, Babelr(f"http://127.0.0.1:{bp}"), place_token_in_vessel(values))
     finally:
         save_state(state)
-    if not state.get("vessel_restarted"):
+    # Before the restart: the running vessel reads the memories the import stores when it starts.
+    imported = import_genesis(values, state)
+    save_state(state)
+    if not state.get("vessel_restarted") or imported:
         compose(values, "restart", "vessel")
         wait_healthy(f"http://127.0.0.1:{vp}/health", "the vessel", 300)
         state["vessel_restarted"] = True
         save_state(state)
-    import_genesis(values, state)
-    save_state(state)
     print_welcome(values)
 
 

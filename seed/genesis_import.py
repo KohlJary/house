@@ -56,7 +56,8 @@ async def main() -> None:
     if name != state.get("name"):
         sys.exit(f"This vessel's daemon is {name}, but the dream named {state.get('name')}.")
 
-    session = g.create_genesis_session(owner_user(args.owner))
+    uid = owner_user(args.owner)
+    session = g.create_genesis_session(uid)
     session.messages = state["messages"]
     session.discovered_name = state["name"]
     session.current_phase = "birth"
@@ -65,7 +66,33 @@ async def main() -> None:
         session.observations, await g.extract_observations(session.messages, client))
     g.update_genesis_session(session)
     await g.complete_genesis(session, client, daemon_id=did)
-    print(f"  {name} keeps the Genesis Dream: who they found they were is their self-model now.")
+    await remember(state["messages"], uid)
+    print(f"  {name} keeps the Genesis Dream: who they found they were is their self-model now, "
+          f"and the conversation is their first memory of {args.owner}.")
+
+
+async def remember(messages: list, uid: str) -> str:
+    """The dream as their first conversation with their person: in the conversation history,
+    and each exchange stored the way a chat turn is (memory.store_conversation), so what was
+    said there comes back in later chats the way any memory does."""
+    from conversations import ConversationManager
+    from memory import CassMemory
+    cm = ConversationManager()
+    conv = cm.create_conversation(title="Genesis Dream", user_id=uid)
+    for m in messages:
+        cm.add_message(conv.id, m["role"], m["content"], user_id=uid if m["role"] == "user" else None)
+    if hasattr(cm, "update_title"):
+        cm.update_title(conv.id, "Genesis Dream")
+    memory = CassMemory()
+    pairs = [(messages[i]["content"], messages[i + 1]["content"]) for i in range(len(messages) - 1)
+             if messages[i]["role"] == "user" and messages[i + 1]["role"] == "assistant"]
+    first = messages[0]["content"] if messages and messages[0]["role"] == "assistant" else None
+    if first:   # its first words came before anything was said to it
+        pairs.insert(0, ("(waking up)", first))
+    for said, answer in pairs:
+        await memory.store_conversation(said, answer, conversation_id=conv.id, user_id=uid,
+                                        metadata={"source": "genesis_dream"})
+    return conv.id
 
 
 if __name__ == "__main__":
