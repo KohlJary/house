@@ -330,11 +330,13 @@ class ConnectBabelr:
             return 201, {}
         if path == "/agents/c1/tokens":
             assert "dms:read" in body["scopes"] and "agents:manage" not in body["scopes"]
-            return 201, {"id": "t1", "token": "tok-claude"}
+            assert "plugins:read" in body["scopes"] and "plugins:write" not in body["scopes"]
+            self.minted = getattr(self, "minted", 0) + 1
+            return 201, {"id": f"t{self.minted}", "token": f"tok-claude-{self.minted}"}
         if path == "/dms":
             assert body == {"participantId": "c1"}
             return 201, {"id": "dm1"}
-        if path == "/agents/c1/tokens/t1" and method == "DELETE":
+        if path.startswith("/agents/c1/tokens/t") and method == "DELETE":
             return 200, {}
         raise AssertionError((method, path))
 
@@ -343,12 +345,30 @@ def test_connect_makes_a_helper_account_and_a_private_token_once(tmp_path):
     v = H.gather_config({}, env=ENV)
     state, api, d = {"server_id": "s1"}, ConnectBabelr(), tmp_path / "claude-desktop"
     st = H.connect_agent(v, state, api, "claude-desktop", d)
-    assert st == {"agent_id": "c1", "in_server": True, "token_id": "t1", "dm_open": True}
-    assert (d / "token").read_text().strip() == "tok-claude"
+    assert st == {"agent_id": "c1", "in_server": True, "token_id": "t1", "dm_open": True,
+                  "scopes": H.CONNECT_SCOPES}
+    assert (d / "token").read_text().strip() == "tok-claude-1"
     assert (d / "token").stat().st_mode & 0o777 == 0o600 and d.stat().st_mode & 0o777 == 0o700
     n = len(api.calls)
     H.connect_agent(v, state, api, "claude-desktop", d)
     assert api.calls[n:] == [("POST", "/auth/login")]   # nothing minted twice
+
+
+def test_an_older_connect_gets_the_plans_scope_and_its_old_token_revoked(tmp_path):
+    v = H.gather_config({}, env=ENV)
+    d = tmp_path / "claude-desktop"
+    d.mkdir()
+    (d / "token").write_text("tok-old\n")
+    state = {"server_id": "s1", "connect": {"claude-desktop": {
+        "agent_id": "c1", "in_server": True, "token_id": "t0", "dm_open": True}}}   # no "scopes" yet
+    api = ConnectBabelr([{"id": "c1", "preferredUsername": "claude"}])
+    st = H.connect_agent(v, state, api, "claude-desktop", d)
+    assert st["token_id"] == "t1" and st["scopes"] == H.CONNECT_SCOPES
+    assert (d / "token").read_text().strip() == "tok-claude-1"
+    assert api.calls.index(("POST", "/agents/c1/tokens")) < api.calls.index(("DELETE", "/agents/c1/tokens/t0"))
+    n = len(api.calls)
+    H.connect_agent(v, state, api, "claude-desktop", d)
+    assert api.calls[n:] == [("POST", "/auth/login")]
 
 
 def test_connect_reuses_an_existing_claude_account(tmp_path):

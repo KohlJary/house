@@ -50,7 +50,7 @@ going, and `./house up` picks it back up.
 | `./house logs [babelr\|vessel\|postgres]` | the last 200 lines |
 | `./house down` | stop, keep everything |
 | `./house nuke` | stop and delete everything (asks first) |
-| `./house connect claude-desktop` | let Claude Desktop into the house: it gets its own account (@claude), a DM with you, and the house's chat and wiki as tools. It runs on this machine; nothing goes through a relay. Restart Claude Desktop, then ask it "what's in my house today?" `--print` shows the config entry instead of writing it |
+| `./house connect claude-desktop` | let Claude Desktop into the house: it gets its own account (@claude), a DM with you, and the house's chat, wiki and plans (read-only) as tools. Connected before plans were added? Run it again: it swaps in a token that can read them and revokes the old one. It runs on this machine; nothing goes through a relay. Restart Claude Desktop, then ask it "what's in my house today?" `--print` shows the config entry instead of writing it |
 | `./house disconnect claude-desktop` | take it out of Claude Desktop and revoke its token. Its account and messages stay |
 
 Ports 3000 (Babelr) and 8000 (the vessel) are the defaults, bound to localhost only. If they're taken,

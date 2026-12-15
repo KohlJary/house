@@ -850,6 +850,8 @@ def cmd_member(args) -> None:
 # can't reach a laptop; that path needs a relay and waits on a decision (Plans a1d5baeb).
 CONNECT = HERE / "connect"
 APPS = {"claude-desktop": ("claude", "Claude")}   # app: (agent username, display name)
+# The vessel's scopes, plus reading plugins: the app reads the house's plans (Plans, read-only).
+CONNECT_SCOPES = AGENT_SCOPES + ["plugins:read"]
 
 
 def claude_desktop_config(platform: str = sys.platform, home: Path | None = None, env=os.environ) -> Path:
@@ -943,16 +945,23 @@ def connect_agent(values: dict[str, str], state: dict, api: Babelr, app: str, d:
             raise HouseError(f"Couldn't add @{username} to the house ({code}: {(data or {}).get('error')}).")
         st["in_server"] = True
     tok = d / "token"
-    if not (st.get("token_id") and tok.exists()):
+    # A token from an older connect lacks a scope the connector uses now: mint the new one
+    # first, then revoke the old, so the app is never left without a working token.
+    old = st.get("token_id") if st.get("scopes") != CONNECT_SCOPES else None
+    if not (st.get("token_id") and tok.exists()) or old:
         code, data = api.call("POST", f"/agents/{st['agent_id']}/tokens",
-                              {"name": f"{display} (./house connect {app})", "scopes": AGENT_SCOPES})
+                              {"name": f"{display} (./house connect {app})", "scopes": CONNECT_SCOPES})
         if code not in (200, 201):
             raise HouseError(f"Couldn't mint a token for @{username} ({code}: {(data or {}).get('error')}).")
         d.mkdir(parents=True, exist_ok=True)
         os.chmod(d, 0o700)
         tok.write_text(data["token"] + "\n")
         os.chmod(tok, 0o600)
-        st["token_id"] = data.get("id")
+        st["token_id"], st["scopes"] = data.get("id"), list(CONNECT_SCOPES)
+        if old and old != st["token_id"]:
+            code, _ = api.call("DELETE", f"/agents/{st['agent_id']}/tokens/{old}")
+            if code not in (200, 204, 404):
+                say(f"  (Couldn't revoke @{username}'s old token: {code}. It still works until you revoke it in Babelr.)")
     if not st.get("dm_open"):
         # The app finds people through its DMs and who's posted in its channels; in a new house
         # that's no one, so it couldn't reach you. An empty DM between you two fixes that. No
