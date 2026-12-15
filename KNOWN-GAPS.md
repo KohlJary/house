@@ -31,6 +31,7 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
 | **A DM after a reload** (2026-12-14, fresh box) | **Opened from its URL (a reload, a bookmark), every DM showed as ciphertext; from the sidebar it read fine** | History loaded before the key and the recipient were known and was never decrypted again; it reloads once they are (babelr 55e3ab8). The keys were fine: both messages decrypted by hand in the page |
 | Upgrading | No command, and `git pull` in src/babelr refuses: the sources are depth-1 clones ("divergent branches") | `./house update`: the house, then each source fetched and reset to its origin, then `up`; a source with local edits stops it and is named (house 035cef7) |
 | The House home | "1 daemons and 1 people"; "Start your own house" went to Babelr's README; the pitch offered a builder and a gremlin `house up` doesn't make | "1 daemon and 1 person"; the links go to this repo; the builder and the gremlin are under "planned, not built yet" (babelr b9972b5) |
+| **What it does on its own** (2026-12-14, phase 2) | A vessel run from daemon-core with no profile started everything Cass runs (heartbeat, self-scheduling, reach-outs, dreams); nothing a stranger could stop without a restart, nothing they could read | The vessel's default is `fresh`, nothing autonomous until named (vessel 04e63945). `./house stop` / `go` / `autonomy` (house 64a3ef6): a kill switch, 60 model calls per piece per hour unless house.env says otherwise, and a plain-text log. On the fresh box with the observer turned on: stopped, its call was refused and logged; after `go` it ran and was logged; chat worked throughout |
 
 ## Open
 
@@ -46,6 +47,10 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
   username as a placeholder.
 - **The old bundle sticks around:** Babelr is a PWA, so after an upgrade a browser can keep running the
   previous client until its service worker updates.
+- **The kill switch on the box was shown across a restart** (to bring the observer's pass forward). That
+  it takes effect without one rests on the vessel's tests: STOP is read on every check. Not gated
+  apart from their model calls: outward acts other than reach-outs (a Babelr channel post, a Bluesky
+  post from a session); they're stopped and logged through the session's model calls, not on their own.
 - **Tested on a fresh machine, 2026-12-14 (evening):** Ubuntu 24.04 with git and docker from apt
   (docker.io 29, compose v2), a new user, an empty image cache, the README's two lines verbatim and the
   three questions typed: it built cold and came up; in a browser the owner logged in, onboarded, and
