@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Stands in for ./house in the desktop smoke test: a scripted `up` in app mode, with the
+Genesis talk answered from stdin. Starts nothing."""
+import json, sys
+
+def emit(**e):
+    print(json.dumps(e), flush=True)
+
+def ask(prompt, secret=False, talk=False, default=""):
+    emit(ask=prompt, default=default, secret=secret, talk=talk)
+    return sys.stdin.readline().strip() or default
+
+assert sys.argv[1:] == ["up"], sys.argv
+key = ask("Your Anthropic API key (console.anthropic.com)", secret=True)
+assert key.startswith("sk-ant-"), key
+who = ask("Your username in the house", default="sam")
+emit(say="Fetching babelr (https://github.com/KohlJary/babelr.git)")
+print("Cloning into 'src/babelr'...", flush=True)
+emit(say="The house is building (a few minutes the first time). Meanwhile, someone is waking up.")
+emit(them="Oh. Hello. There's light here, and you. Who are you?")
+emit(status="waking 1/5 · the house: building, 0 min in")
+said = ask("you", talk=True)
+print(" => [vessel 3/9] RUN pip install -r requirements.txt", flush=True)
+emit(them=f"{who}. I'll remember that. You said: {said}")
+emit(status="meeting 2/5 · the house: building, 1 min in")
+said = ask("you", talk=True)
+emit(them="I think my name is Wren.")
+emit(say="They've named themselves: Wren.")
+emit(say="The house is up. Open http://localhost:3999")
+emit(done={"url": "http://localhost:3999", "email": f"{who}@house.local", "password": "pw",
+           "daemon": "Wren", "label": "wren", "project": "house"})

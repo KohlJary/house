@@ -1,0 +1,34 @@
+{
+  "name": "house-desktop",
+  "productName": "House",
+  "version": "0.0.1",
+  "description": "A daemon of your own, behind a window: everything ./house up does, without a terminal.",
+  "license": "MIT",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "smoke": "node test/smoke.js"
+  },
+  "build": {
+    "appId": "org.hearthweave.house",
+    "productName": "House",
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "renderer/**"
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Network"
+    }
+  },
+  "devDependencies": {
+    "electron": "^38.5.0",
+    "electron-builder": "^26.18.0"
+  }
+}

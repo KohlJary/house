@@ -18,6 +18,9 @@ who it is, and names itself. By the time the build is done you've met, and that 
 first memory of you. Then it starts everything in docker, creates your account and your daemon's, and
 prints where to log in. Open `http://localhost:3000` and DM your daemon.
 
+Rather not use a terminal at all? There's an early desktop app in [desktop/](desktop/README.md)
+(Linux only so far): the same house, with the conversation in a window.
+
 Would rather name it yourself, or no one's at a terminal? Set `HOUSE_DAEMON_NAME=...` for the first
 run (`HOUSE_GENESIS=0` skips the conversation too). `/quit` pauses the conversation; the build keeps
 going, and `./house up` picks it back up.

@@ -56,8 +56,28 @@ class HouseError(SystemExit):
     """A stop with a plain message, never a stack trace."""
 
 
+def app_mode(env=os.environ) -> bool:
+    """HOUSE_UI=app: a window drives the house (desktop/). Every line on stdout is one JSON
+    event ({"say": ...}, {"ask": ...}, {"them": ...}, {"status": ...}, {"done": {...}},
+    {"error": ...}), and each answer comes back as one line on stdin. Output from docker
+    itself still comes through as plain lines; the app shows those as the build log."""
+    return env.get("HOUSE_UI") == "app"
+
+
+def emit(**event) -> None:
+    print(json.dumps(event), flush=True)
+
+
+def interactive() -> bool:
+    """Someone is there to answer: a terminal, or the app's window."""
+    return sys.stdin.isatty() or app_mode()
+
+
 def say(msg: str = "") -> None:
-    print(msg, flush=True)
+    if app_mode():
+        emit(say=msg)
+    else:
+        print(msg, flush=True)
 
 
 # ---------------------------------------------------------------- env file
@@ -101,7 +121,13 @@ def check_daemon_name(name: str) -> str | None:
     return None
 
 
-def ask(prompt: str, default: str = "", secret: bool = False) -> str:
+def ask(prompt: str, default: str = "", secret: bool = False, talk: bool = False) -> str:
+    if app_mode():
+        emit(ask=prompt, default=default, secret=secret, talk=talk)
+        line = sys.stdin.readline()
+        if not line:
+            raise HouseError(f"{prompt}: no answer (the window closed).")
+        return line.strip() or default
     if not sys.stdin.isatty():
         if default:
             return default
@@ -115,7 +141,7 @@ def wants_genesis(existing: dict[str, str], env=os.environ, tty=None) -> bool:
     """A new daemon names itself in the Genesis Dream while the house builds, unless a name
     is already set (house.env or HOUSE_DAEMON_NAME), there's no one at a terminal to talk
     to, or HOUSE_GENESIS=0."""
-    tty = sys.stdin.isatty() if tty is None else tty
+    tty = interactive() if tty is None else tty
     return (not existing.get("DAEMON_NAME") and not env.get("HOUSE_DAEMON_NAME") and tty
             and env.get("HOUSE_GENESIS", "1") != "0")
 
@@ -139,7 +165,8 @@ def host_timezone(localtime: Path = Path("/etc/localtime"), etc_tz: Path = Path(
     return "UTC"
 
 
-def gather_config(existing: dict[str, str], env=os.environ, genesis: bool = False) -> dict[str, str]:
+def gather_config(existing: dict[str, str], env=os.environ, genesis: bool = False,
+                  taken=None) -> dict[str, str]:
     """Everything house.env needs. Keeps what's there; asks only for what's missing.
     With genesis, the daemon's name isn't asked: it chooses one while the house builds."""
     v = dict(existing)
@@ -154,7 +181,7 @@ def gather_config(existing: dict[str, str], env=os.environ, genesis: bool = Fals
             why = check_daemon_name(name)
             if not why:
                 break
-            if env.get("HOUSE_DAEMON_NAME") or not sys.stdin.isatty():
+            if env.get("HOUSE_DAEMON_NAME") or not interactive():
                 raise HouseError(why)
             say(f"  {why}")
         v["DAEMON_NAME"] = name.strip()
@@ -173,7 +200,11 @@ def gather_config(existing: dict[str, str], env=os.environ, genesis: bool = Fals
     v.setdefault("SESSION_SECRET", secrets.token_urlsafe(48))
     v.setdefault("JWT_SECRET_KEY", secrets.token_urlsafe(48))
     for k, d in (("BABELR_PORT", "3000"), ("VESSEL_PORT", "8000"), ("HOUSE_SERVER", "House")):
-        v.setdefault(k, env.get(f"HOUSE_{k}") or env.get(k) or d)
+        got = env.get(f"HOUSE_{k}") or env.get(k)
+        if not got and k.endswith("_PORT") and k not in v and app_mode(env):
+            # No one in the window can edit house.env: a first run takes the next free port.
+            got = str(free_port(int(d), taken=taken or _port_taken))
+        v.setdefault(k, got or d)
     # The name other towers reach this one at. It's in every ActivityPub id Babelr makes,
     # so set it before the first run if you'll federate (docs/STACK.md); it can't move later.
     v.setdefault("BABELR_DOMAIN", env.get("HOUSE_BABELR_DOMAIN") or f"localhost:{v['BABELR_PORT']}")
@@ -448,7 +479,27 @@ def save_state(state: dict) -> None:
 
 # ---------------------------------------------------------------- commands
 
-def build_while_talking(values: dict[str, str], popen=subprocess.Popen, inp=input,
+def them(text: str) -> None:
+    """The new daemon's words, in the Genesis talk."""
+    if app_mode():
+        emit(them=text)
+    else:
+        say("them: " + text + "\n")
+
+
+def talk_status(text: str) -> None:
+    """The line before each of your turns: the house building and the daemon waking."""
+    if app_mode():
+        emit(status=text.strip().strip("[]"))
+    else:
+        say(text)
+
+
+def talk_input(prompt: str = "you: ") -> str:
+    return ask("you", talk=True) if app_mode() else input(prompt)
+
+
+def build_while_talking(values: dict[str, str], popen=subprocess.Popen, inp=None,
                         talk=None) -> dict[str, str]:
     """The install is the first conversation. Start the build in the background; while it
     runs, the new daemon wakes and talks with you, and names itself (genesis_talk.py, the
@@ -457,6 +508,8 @@ def build_while_talking(values: dict[str, str], popen=subprocess.Popen, inp=inpu
     the build keeps going, and ./house up picks the conversation up where it stopped."""
     sys.path.insert(0, str(HERE))
     import genesis_talk as gt
+
+    inp = inp or talk_input
 
     if talk is None:
         talk = gt.Talk(gt.load(SRC / "vessel"), values["ANTHROPIC_API_KEY"],
@@ -492,16 +545,21 @@ def build_while_talking(values: dict[str, str], popen=subprocess.Popen, inp=inpu
         say()
         if talk.state["messages"]:
             for m in talk.state["messages"][-4:]:
-                say(("you: " if m["role"] == "user" else "them: ") + m["content"] + "\n")
+                if m["role"] != "user":
+                    them(m["content"])
+                elif app_mode():
+                    emit(you=m["content"])
+                else:
+                    say("you: " + m["content"] + "\n")
         else:
             first = turn(talk.opening)
             if first is None:
                 build.terminate()
                 raise HouseError("The new daemon couldn't speak. Check your key, then ./house up again.")
-            say("them: " + first + "\n")
+            them(first)
         gt.save(GENESIS_FILE, talk.state)
         while not talk.name:
-            say(status())
+            talk_status(status())
             try:
                 said = inp("you: ").strip()
             except EOFError:
@@ -514,7 +572,9 @@ def build_while_talking(values: dict[str, str], popen=subprocess.Popen, inp=inpu
             r = turn(talk.reply, said)
             if r is None:
                 continue
-            say("\nthem: " + r["response"] + "\n")
+            if not app_mode():
+                say()
+            them(r["response"])
             if talk.name:
                 why = check_daemon_name(talk.name) or (
                     "that's your own username here." if daemon_username(talk.name) == values["OWNER_USERNAME"] else None)
@@ -522,11 +582,11 @@ def build_while_talking(values: dict[str, str], popen=subprocess.Popen, inp=inpu
                     again = turn(talk.renounce, why)
                     say(f"  (The house can't use {r['named']}: {why})\n")
                     if again:
-                        say("them: " + again + "\n")
+                        them(again)
                 else:
                     hello = turn(talk.greet_as_named)
                     if hello:
-                        say("them: " + hello + "\n")
+                        them(hello)
             gt.save(GENESIS_FILE, talk.state)
     name = talk.name
     say(f"They've named themselves: {name}.")
@@ -568,6 +628,12 @@ def cmd_up(args) -> None:
     problems = preflight(values)
     why = check_api_key(values["ANTHROPIC_API_KEY"])
     if why:
+        if app_mode():
+            # The window can't edit house.env: forget the refused key, so trying again asks for it.
+            values.pop("ANTHROPIC_API_KEY")
+            write_env(values)
+            why = ("Anthropic refused that API key. Check it at console.anthropic.com, then try again "
+                   "and paste the right one.")
         problems.insert(0, why)
     if problems:
         raise HouseError("Before the house can go up:\n" + "\n".join(f"  - {p}" for p in problems))
@@ -609,6 +675,10 @@ def print_welcome(values: dict[str, str]) -> None:
     say(f"  {values['DAEMON_NAME']} is new. Nothing carries over from anyone else's daemon, and it runs "
         "on your API key.")
     say("  It starts quiet: chat only. ./house status shows the rest.")
+    if app_mode():
+        emit(done={"url": f"http://localhost:{values['BABELR_PORT']}", "email": values["OWNER_EMAIL"],
+                   "password": values["OWNER_PASSWORD"], "daemon": values["DAEMON_NAME"],
+                   "label": values["DAEMON_LABEL"], "project": values["HOUSE_PROJECT"]})
 
 
 def cmd_autonomy(args) -> None:
@@ -1119,3 +1189,7 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         raise SystemExit("\nStopped.")
+    except SystemExit as e:
+        if app_mode() and isinstance(e.code, str):
+            emit(error=e.code)
+        raise

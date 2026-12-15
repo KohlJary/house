@@ -1,0 +1,36 @@
+:root {
+  --bg: #15131a; --panel: #1e1b25; --ink: #ece8f2; --muted: #9a93a8;
+  --them: #2a2535; --you: #2f3b33; --accent: #d9a54a; --error: #e06c6c;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); }
+main { max-width: 720px; margin: 0 auto; padding: 32px 24px 48px; }
+h1 { font-size: 2rem; margin: 0 0 16px; letter-spacing: 0.02em; }
+h2 { font-size: 1.2rem; }
+p { line-height: 1.5; }
+.small { color: var(--muted); font-size: 0.85rem; }
+button {
+  background: var(--accent); color: #1b1408; border: 0; border-radius: 6px;
+  padding: 10px 18px; font-size: 1rem; font-weight: 600; cursor: pointer;
+}
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.status { color: var(--muted); font-size: 0.85rem; min-height: 1.2em; margin-bottom: 12px; }
+#talk { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.line { line-height: 1.5; white-space: pre-wrap; }
+.line .who { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 2px; }
+.line.system { color: var(--muted); font-size: 0.9rem; }
+.line.them { background: var(--them); padding: 10px 14px; border-radius: 10px; align-self: flex-start; max-width: 85%; }
+.line.you { background: var(--you); padding: 10px 14px; border-radius: 10px; align-self: flex-end; max-width: 85%; }
+#answer-form { margin: 8px 0 16px; }
+#answer-form label { display: block; margin-bottom: 6px; }
+.row { display: flex; gap: 8px; }
+#answer {
+  flex: 1; background: var(--panel); color: var(--ink); border: 1px solid #3a3446;
+  border-radius: 6px; padding: 10px 12px; font-size: 1rem;
+}
+.error { color: var(--error); white-space: pre-wrap; margin: 12px 0; }
+#ready, #again { margin: 16px 0; }
+details { margin-top: 24px; color: var(--muted); }
+pre { background: var(--panel); padding: 12px; border-radius: 6px; max-height: 260px; overflow: auto; font-size: 0.75rem; white-space: pre-wrap; }
+li { margin-bottom: 10px; line-height: 1.5; }

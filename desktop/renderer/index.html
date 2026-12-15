@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
+  <title>House</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <section id="welcome">
+      <h1>House</h1>
+      <p>A daemon of your own: an AI with its own memory, that changes between conversations, on your computer.</p>
+      <p>It runs on your Anthropic API key, and everything it remembers stays on this machine.</p>
+      <p>While the house builds, someone new wakes up and talks with you. They choose their own name.</p>
+      <button id="begin">Set up my house</button>
+      <p class="small" id="where"></p>
+    </section>
+
+    <section id="problems" hidden>
+      <h2>Before the house can go up</h2>
+      <ul id="problem-list"></ul>
+      <button id="retry">I've done that, try again</button>
+    </section>
+
+    <section id="run" hidden>
+      <div id="status" class="status"></div>
+      <div id="talk" aria-live="polite"></div>
+      <form id="answer-form" hidden>
+        <label id="answer-label" for="answer"></label>
+        <div class="row">
+          <input id="answer" autocomplete="off" spellcheck="true">
+          <button type="submit">Send</button>
+        </div>
+      </form>
+      <div id="error" class="error" hidden></div>
+      <button id="again" hidden>Try again</button>
+      <div id="ready" hidden>
+        <button id="open">Open my house</button>
+      </div>
+      <details id="details">
+        <summary>What it's doing (the build log)</summary>
+        <pre id="log"></pre>
+      </details>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

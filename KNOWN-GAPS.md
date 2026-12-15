@@ -35,6 +35,10 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
 
 ## Open
 
+- **The desktop app** (desktop/, 2026-12-15) is Linux only and not released. It still needs Docker,
+  git and Python installed, and a whole first run through the window (build to the first DM) hasn't
+  been done. Its README lists what's left.
+
 - **What's left of the daemon being called Cass.** The background prompts (journals, dreams, research,
   the wiki, Wonderland and the rest) now say the house's own names (vessel 7ae065a9; Cass's prompts
   were checked byte for byte, 1623 strings, unchanged). Still saying Cass: docstrings and log lines, and the
