@@ -102,6 +102,34 @@ services:
       start_period: 120s
     restart: unless-stopped
 
+  # The visitor door (door/door.py): a page where a stranger talks with your daemon for a few
+  # messages, then gets the download. Off: only `./house door on` starts it (it spends your key
+  # on strangers' messages). Bound to this machine unless DOOR_BIND says otherwise.
+  door:
+    image: python:3.12-slim
+    profiles: [door]
+    command: ['python', '-I', '/door/door.py']
+    depends_on:
+      vessel:
+        condition: service_healthy
+    ports:
+      - '${DOOR_BIND:-127.0.0.1}:${DOOR_PORT:-3100}:3100'
+    environment:
+      VESSEL_URL: http://vessel:8000
+      DOOR_VESSEL_TOKEN: ${DOOR_VESSEL_TOKEN:-}
+      DOOR_DOWNLOAD_URL: ${DOOR_DOWNLOAD_URL:-}
+      DOOR_TRUST_PROXY: ${DOOR_TRUST_PROXY:-}
+      DOOR_VISITS_PER_ADDRESS: ${DOOR_VISITS_PER_ADDRESS:-}
+      DOOR_TURNS_PER_ADDRESS: ${DOOR_TURNS_PER_ADDRESS:-}
+    volumes:
+      - ./door:/door:ro
+    healthcheck:
+      test: ['CMD', 'python', '-c', 'import urllib.request; urllib.request.urlopen("http://localhost:3100/health")']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
 volumes:
   pgdata:
   uploads:

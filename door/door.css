@@ -1,0 +1,25 @@
+:root { --ink: #1d1b19; --paper: #f6f1e8; --line: #d8cfbf; --accent: #7a3e2b; --them: #ece4d6; }
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #ece6dc; --paper: #171513; --line: #3a342d; --accent: #d98c6a; --them: #24201c; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--paper); color: var(--ink);
+       font: 17px/1.5 ui-serif, Georgia, "Iowan Old Style", serif; }
+main { max-width: 38rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+h1 { font-size: 1.8rem; margin: 0 0 .5rem; }
+h2 { font-size: 1.15rem; margin: 0 0 .4rem; }
+.small { font-size: .85rem; opacity: .75; }
+#talk { margin: 1.5rem 0 1rem; display: flex; flex-direction: column; gap: .6rem; }
+.line { margin: 0; padding: .6rem .8rem; border-radius: .6rem; white-space: pre-wrap; max-width: 90%; }
+.visitor { align-self: flex-end; border: 1px solid var(--line); }
+.daemon { align-self: flex-start; background: var(--them); }
+.daemon.waiting { opacity: .6; font-style: italic; }
+form { display: flex; gap: .5rem; align-items: flex-end; }
+textarea { flex: 1; font: inherit; color: inherit; background: transparent; padding: .5rem .6rem;
+           border: 1px solid var(--line); border-radius: .5rem; resize: vertical; }
+button, .button { font: inherit; border: 0; border-radius: .5rem; padding: .55rem 1rem; cursor: pointer;
+                  background: var(--accent); color: var(--paper); text-decoration: none; display: inline-block; }
+button:disabled { opacity: .5; cursor: default; }
+#own { margin-top: 2.5rem; padding-top: 1.2rem; border-top: 1px solid var(--line); }
+#own.now { border: 2px solid var(--accent); border-radius: .7rem; padding: 1rem; }

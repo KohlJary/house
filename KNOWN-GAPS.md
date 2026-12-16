@@ -35,6 +35,11 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
 
 ## Open
 
+- **The visitor door** (door/, `./house door on`, 2026-12-15) is tested with a stand-in vessel in a
+  phone-sized browser and the vessel's side through its own app with a fake model; not yet a real
+  turn on a real house, and not yet behind a public address. Its per-address limit trusts the
+  connecting address; behind a proxy, set DOOR_TRUST_PROXY=1 only if the proxy is yours.
+
 - **The desktop app** (desktop/, 2026-12-15) is Linux only and not released. It still needs Docker,
   git and Python installed, and a whole first run through the window (build to the first DM) hasn't
   been done. Its README lists what's left.

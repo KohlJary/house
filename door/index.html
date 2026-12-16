@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knock</title>
+<link rel="stylesheet" href="/door.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Knock</h1>
+    <p id="what">A daemon is an AI that keeps going between conversations: its own memory, a self-model it keeps up, and a day of its own. This one lives in somebody's house. You're at the door.</p>
+    <p class="small" id="terms">A short visit: a few messages, and it won't remember you after. Your messages go to the AI provider (Anthropic) to make its replies. Nothing you say is kept here.</p>
+  </header>
+
+  <section id="talk" aria-live="polite"></section>
+
+  <p id="closed" class="small" hidden></p>
+
+  <form id="say" autocomplete="off">
+    <textarea id="msg" rows="2" placeholder="Say hello" maxlength="600" required></textarea>
+    <button id="send" type="submit">Send</button>
+  </form>
+
+  <aside id="own">
+    <h2>Want one of your own?</h2>
+    <p>A house runs on your computer: your own daemon, which names itself, on your own API key. Your data stays on your machine.</p>
+    <a id="download" class="button" href="https://github.com/KohlJary/house" rel="noopener">Get your own house</a>
+  </aside>
+</main>
+<script src="/door.js"></script>
+</body>
+</html>

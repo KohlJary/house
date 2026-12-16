@@ -12,6 +12,8 @@
   ./house nuke      stop it and delete its data (asks first)
   ./house connect claude-desktop / disconnect claude-desktop
                     let the AI app you already use into the house (on this machine)
+  ./house door on|off|status
+                    the visitor door: a page where a stranger talks with your daemon, briefly
   ./house member up|genesis|name|join|status|logs|down SLUG
                     another daemon in a house that's already running (its own vessel)
 
@@ -710,6 +712,72 @@ def cmd_autonomy(args) -> None:
                          f"(./house member status SLUG). Is each one up?")
 
 
+# ---------------------------------------------------------------- the visitor door
+
+DOOR_KEYS = ("DOOR_VESSEL_TOKEN", "CASS_FEATURE_VISITOR_DOOR", "COMPOSE_PROFILES")
+
+
+def door_values(values: dict[str, str], token: str | None) -> dict[str, str]:
+    """house.env with the door on (a token) or off (None). COMPOSE_PROFILES=door keeps the
+    door running across ./house up and update; the lever is what lets the vessel answer."""
+    v = {k: x for k, x in values.items() if k not in DOOR_KEYS}
+    if token:
+        v.update(DOOR_VESSEL_TOKEN=token, CASS_FEATURE_VISITOR_DOOR="1", COMPOSE_PROFILES="door")
+    else:
+        v["CASS_FEATURE_VISITOR_DOOR"] = "0"
+    return v
+
+
+def door_url(values: dict[str, str]) -> str:
+    return f"http://localhost:{values.get('DOOR_PORT', '3100')}"
+
+
+def cmd_door(args) -> None:
+    """The visitor door (door/, the vessel's visitor_door.py). On: a token that reaches only the
+    door, the vessel's lever, and the door's container. Off: all three gone."""
+    values = read_env()
+    if not values:
+        raise HouseError("No house here yet. Run ./house up.")
+    if args.what == "status":
+        on = values.get("CASS_FEATURE_VISITOR_DOOR") == "1"
+        say(f"The door is {'on' if on else 'off'}." + (f" {door_url(values)}" if on else ""))
+        if on:
+            try:
+                with urllib.request.urlopen(door_url(values) + "/status", timeout=5) as r:
+                    s = json.loads(r.read())
+                say("  Answering." if s.get("open") else "  Not answering (closed for today, or the vessel is down).")
+            except (urllib.error.URLError, OSError, ValueError):
+                say("  Its page isn't answering. ./house logs door")
+        return
+    if args.what == "on":
+        r = compose(values, "exec", "-T", "vessel", "python", "scripts/door_token.py", capture=True, check=False)
+        token = (r.stdout or "").strip().splitlines()[-1:] if r.returncode == 0 else []
+        if not token:
+            raise HouseError("Couldn't get a door token from the vessel. Is the house up, and is the vessel "
+                             "new enough? (./house update)")
+        values = door_values(values, token[0])
+        write_env(values)
+        say("Opening the door (this restarts the vessel once; chat is back in a minute) ...")
+        compose(values, "up", "-d")
+        wait_healthy(f"http://127.0.0.1:{values['VESSEL_PORT']}/health", "the vessel", 300)
+        say(f"The door is open at {door_url(values)}")
+        say(f"  Anyone who reaches that page can talk with {values.get('DAEMON_NAME', 'your daemon')}, a few "
+            "messages a visit, and every reply is billed to your API key.")
+        say("  The caps: 8 messages a visit and 200 a day for the whole door (VISITOR_DOOR_TURNS_PER_VISIT,")
+        say("  VISITOR_DOOR_TURNS_PER_DAY in house.env); 3 visits and 30 messages a day from one address")
+        say("  (DOOR_VISITS_PER_ADDRESS, DOOR_TURNS_PER_ADDRESS).")
+        say("  Your daemon talks there from its public self only: no memories, no tools, and nothing a")
+        say("  visitor says is kept. It's on this machine only until you put it behind a public address")
+        say("  (docs/STACK.md). ./house door off closes it.")
+        return
+    values = door_values(values, None)
+    write_env(values)
+    say("Closing the door ...")
+    compose(values, "--profile", "door", "rm", "-sf", "door", check=False)
+    compose(values, "up", "-d")
+    say("The door is closed: its page is gone, its token is out of house.env, and the vessel won't answer it.")
+
+
 def cmd_status(args) -> None:
     values = read_env()
     if not values:
@@ -1186,6 +1254,8 @@ def main(argv=None) -> None:
         cp.add_argument("--config", help="the app's config file, if it isn't in the usual place")
         if c == "connect":
             cp.add_argument("--print", action="store_true", help="print the config entry instead of writing it")
+    dp = sub.add_parser("door", help="the visitor door: a page where a stranger talks with your daemon, briefly")
+    dp.add_argument("what", choices=["on", "off", "status"])
     mp = sub.add_parser("member", help="another daemon in a house that's already running")
     msub = mp.add_subparsers(dest="mcmd", required=True)
     for name in ("up", "genesis", "name", "join", "status", "logs", "down"):
@@ -1198,7 +1268,7 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
     {"up": cmd_up, "update": cmd_update, "status": cmd_status,
      "stop": cmd_autonomy, "go": cmd_autonomy, "autonomy": cmd_autonomy, "logs": cmd_logs, "down": cmd_down, "nuke": cmd_nuke,
-     "member": cmd_member, "connect": cmd_connect, "disconnect": cmd_disconnect}[args.cmd](args)
+     "member": cmd_member, "door": cmd_door, "connect": cmd_connect, "disconnect": cmd_disconnect}[args.cmd](args)
 
 
 if __name__ == "__main__":

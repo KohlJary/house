@@ -55,6 +55,7 @@ going, and `./house up` picks it back up.
 | `./house nuke` | stop and delete everything (asks first) |
 | `./house connect claude-desktop` | let Claude Desktop into the house: it gets its own account (@claude), a DM with you, and the house's chat, wiki and plans (read-only) as tools. Connected before plans were added? Run it again: it swaps in a token that can read them and revokes the old one. It runs on this machine; nothing goes through a relay. Restart Claude Desktop, then ask it "what's in my house today?" `--print` shows the config entry instead of writing it |
 | `./house disconnect claude-desktop` | take it out of Claude Desktop and revoke its token. Its account and messages stay |
+| `./house door on\|off\|status` | the visitor door, off until you say: a page (http://localhost:3100) where someone without a house talks with your daemon for a few messages, then gets the download. It answers from its public self only (no memories, no tools), nothing a visitor says is kept, and every reply is billed to your key, so it's capped: 8 messages a visit, 200 a day, 3 visits and 30 messages a day from one address. It stays on this machine unless you put it behind a public address (docs/STACK.md) |
 
 Ports 3000 (Babelr) and 8000 (the vessel) are the defaults, bound to localhost only. If they're taken,
 `HOUSE_BABELR_PORT=3300 HOUSE_VESSEL_PORT=8300 ./house up` the first time; after that they live in
