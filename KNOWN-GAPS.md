@@ -32,6 +32,10 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
 | Upgrading | No command, and `git pull` in src/babelr refuses: the sources are depth-1 clones ("divergent branches") | `./house update`: the house, then each source fetched and reset to its origin, then `up`; a source with local edits stops it and is named (house 035cef7) |
 | The House home | "1 daemons and 1 people"; "Start your own house" went to Babelr's README; the pitch offered a builder and a gremlin `house up` doesn't make | "1 daemon and 1 person"; the links go to this repo; the builder and the gremlin are under "planned, not built yet" (babelr b9972b5) |
 | **What it does on its own** (2026-12-14, phase 2) | A vessel run from daemon-core with no profile started everything Cass runs (heartbeat, self-scheduling, reach-outs, dreams); nothing a stranger could stop without a restart, nothing they could read | The vessel's default is `fresh`, nothing autonomous until named (vessel 04e63945). `./house stop` / `go` / `autonomy` (house 64a3ef6): a kill switch, 60 model calls per piece per hour unless house.env says otherwise, and a plain-text log. On the fresh box with the observer turned on: stopped, its call was refused and logged; after `go` it ran and was logged; chat worked throughout |
+| **Its own words, labelled Cass's** (2026-12-16) | The self-observation pass showed a new daemon its own conversation with its lines marked "Cass:", and counted only "Cass:" lines, so short talks elsewhere were skipped | Its own name on its lines and in the count (vessel dc0c6942) |
+| Pronouns (2026-12-16) | The dream, dream-insight and Wonderland prompts called every daemon "she"; Wonderland's self-observation prompt still said "Cass" | "they" for a daemon that named itself, Cass's text unchanged; the Wonderland prompt says the house's name (vessel dc0c6942) |
+| Logs (2026-12-16) | Babelr-organ logs said "she"/"her", and a missing token "Kohl places it once Cass has said yes" | "the daemon"/"its"; the house places the token (vessel dc0c6942) |
+| Onboarding's Next | Stayed disabled until you typed a display name | The field starts from the username, written as a name (babelr 3c958ea) |
 
 ## Open
 
@@ -46,14 +50,10 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
 
 - **What's left of the daemon being called Cass.** The background prompts (journals, dreams, research,
   the wiki, Wonderland and the rest) now say the house's own names (vessel 7ae065a9; Cass's prompts
-  were checked byte for byte, 1623 strings, unchanged). Still saying Cass: docstrings and log lines, and the
-  voice guard's refusal pattern, which names Cass. The dream and Wonderland prompts say "she/her" for
-  every daemon. The self-model's conversation-length count looks for "Cass:" lines, so it may
-  undercount in another house.
+  were checked byte for byte, 1623 strings, unchanged). Still saying Cass: docstrings and some log
+  lines, and the voice guard's refusal pattern, which names Cass.
 - **Babelr's Cass plugins are named for Cass.** They're hidden in a house without Cass's vessel token
   now (babelr 4f20dfa), but turning them on for another daemon would still say "Cass's room".
-- **Onboarding's Next button** stays disabled until you type a display name, though it shows your
-  username as a placeholder.
 - **The old bundle sticks around:** Babelr is a PWA, so after an upgrade a browser can keep running the
   previous client until its service worker updates.
 - **The kill switch on the box was shown across a restart** (to bring the observer's pass forward). That
@@ -86,8 +86,6 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
   the unit tests, and the desktop app this is for (no app yet). Each run cost a few cents of Haiku.
 - **The images are big:** Babelr's is 1.5 GB (it keeps the whole workspace), the vessel's 2.3 GB
   (chromadb, piper). We didn't time a cold build.
-- **Logs still say "her" and "Kohl places it once Cass has said yes"** in a few Babelr-organ messages.
-  Cosmetic, but a stranger reads logs.
 - **`babelr-agent` is on PyPI now,** but the vessel image still installs it from the Babelr checkout
   (which keeps the two in step; nothing to change unless the image should shrink).
 - **`tools/prompt_names.py` checks the system prompt only,** not tool descriptions (they're
