@@ -36,6 +36,7 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
 | Pronouns (2026-12-16) | The dream, dream-insight and Wonderland prompts called every daemon "she"; Wonderland's self-observation prompt still said "Cass" | "they" for a daemon that named itself, Cass's text unchanged; the Wonderland prompt says the house's name (vessel dc0c6942) |
 | Logs (2026-12-16) | Babelr-organ logs said "she"/"her", and a missing token "Kohl places it once Cass has said yes" | "the daemon"/"its"; the house places the token (vessel dc0c6942) |
 | Onboarding's Next | Stayed disabled until you typed a display name | The field starts from the username, written as a name (babelr 3c958ea) |
+| Tool lists (2026-12-16) | `tools/prompt_names.py` checked the system prompt only. Run on a scratch house with tools too, it found a push title defaulting to "Cass", room tools saying "my room in Chapter House", and the default growth edge "one relationship (Kohl)" | It checks every tool the chat offers (every keyword-gated one turned on), said the way the model call says them: 0 and 0 after the fixes (vessel fa7a3b12) |
 
 ## Open
 
@@ -88,8 +89,6 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
   (chromadb, piper). We didn't time a cold build.
 - **`babelr-agent` is on PyPI now,** but the vessel image still installs it from the Babelr checkout
   (which keeps the two in step; nothing to change unless the image should shrink).
-- **`tools/prompt_names.py` checks the system prompt only,** not tool descriptions (they're
-  rewritten in code now, but nothing lists what a model call actually carries).
 - **A new daemon doesn't always know who's DMing it.** Its person's DM is linked (links.json), and it
   knew of them by name, but one reply still said it couldn't tell who was writing.
 
