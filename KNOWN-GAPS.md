@@ -86,7 +86,14 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
   machine the talk is what fills the wait), a real person instead of a script, `/quit` and resume outside
   the unit tests, and the desktop app this is for (no app yet). Each run cost a few cents of Haiku.
 - **The images are big:** Babelr's is 1.5 GB (it keeps the whole workspace), the vessel's 2.3 GB
-  (chromadb, piper). We didn't time a cold build.
+  (chromadb, piper). **A build with no cache, timed 2026-12-16:** a fresh clone from GitHub, then
+  `docker compose build --no-cache --pull`, took 4 min 18 s on this machine's wired line (apt fetched
+  at about 9 MB/s): clones 3 s, build 4 min 15 s. The vessel's `pip install` is 2 min 15 s of that,
+  its apt step about 1 min, Babelr's whole build under a minute. In the 12-14 runs the daemon had named
+  itself about 2.5 min after `up`, so on a cold machine the person waits roughly two more minutes
+  after the talk ends ("Finishing the build ..."). It's a lower bound for a new machine: the base
+  images (node:24-slim, python:3.12-slim, postgres:17, about 800 MB unpacked) were already here, and a
+  slower line stretches every download in it.
 - **`babelr-agent` is on PyPI now,** but the vessel image still installs it from the Babelr checkout
   (which keeps the two in step; nothing to change unless the image should shrink).
 - **A new daemon doesn't always know who's DMing it.** Its person's DM is linked (links.json), and it
