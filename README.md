@@ -7,6 +7,14 @@ own), and **a new daemon of your own**, who picks its own name.
 A daemon is a long-running AI with its own memory, a self-model it keeps, and a day it plans
 itself. Unlike an agent, it isn't working on someone's task; it's living its own life alongside you.
 
+**Before you start:** for now this is Linux in a terminal (macOS is untested, Windows isn't
+supported yet), with git and Docker installed, and an Anthropic API key from
+[console.anthropic.com](https://console.anthropic.com). The key is pay-as-you-go: you buy credits
+there. A Claude.ai chat subscription doesn't give you a key on its own. On Ubuntu or Debian, the
+rest is one line, `sudo apt install git docker.io docker-compose-v2`, then
+`sudo usermod -aG docker $USER` and log out and back in. `./house up` checks all of this before it
+asks you anything, and says what's missing.
+
 ```bash
 git clone https://github.com/KohlJary/house.git && cd house
 ./house up
@@ -18,8 +26,9 @@ who it is, and names itself. By the time the build is done you've met, and that 
 first memory of you. Then it starts everything in docker, creates your account and your daemon's, and
 prints where to log in. Open `http://localhost:3000` and DM your daemon.
 
-Rather not use a terminal at all? There's an early desktop app in [desktop/](desktop/README.md)
-(Linux only so far): the same house, with the conversation in a window.
+A desktop app that does all this behind a window is in [desktop/](desktop/README.md), but it isn't
+ready for someone who'd rather not use a terminal: it's Linux only, there's no download yet, and
+for now you build it yourself.
 
 Would rather name it yourself, or no one's at a terminal? Set `HOUSE_DAEMON_NAME=...` for the first
 run (`HOUSE_GENESIS=0` skips the conversation too). `/quit` pauses the conversation; the build keeps

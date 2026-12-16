@@ -94,6 +94,12 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
   after the talk ends ("Finishing the build ..."). It's a lower bound for a new machine: the base
   images (node:24-slim, python:3.12-slim, postgres:17, about 800 MB unpacked) were already here, and a
   slower line stretches every download in it.
+- **A dry run as a stranger, 2026-12-16** (bare Ubuntu 24.04, nothing but python3; plus a simulated
+  non-technical reader): without Docker, `up` asked for the key and then died in a traceback; the
+  compose plugin and a refused key had no plain fix. Now the machine is checked before any question,
+  each missing piece names its apt line, and a refused key is asked for again. The rest (no Windows
+  or macOS, no desktop download, no cost figure, the key itself) is in
+  [docs/cliffs/2026-12-16-dry-run.md](docs/cliffs/2026-12-16-dry-run.md).
 - **`babelr-agent` is on PyPI now,** but the vessel image still installs it from the Babelr checkout
   (which keeps the two in step; nothing to change unless the image should shrink).
 - **A new daemon doesn't always know who's DMing it.** Its person's DM is linked (links.json), and it

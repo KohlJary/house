@@ -60,8 +60,42 @@ def test_preflight_names_each_problem_in_plain_words(monkeypatch):
     assert any("docker group" in p for p in got)
     assert any("Port 3000 is taken" in p and "BABELR_PORT" in p for p in got)
     monkeypatch.setattr(H, "_port_taken", lambda p: False)
-    got = H.preflight(v, run=_run({}), which=lambda n: None if n == "docker" else "/x")
-    assert got == ["docker isn't installed (https://docs.docker.com/engine/install/)."]
+    got = H.preflight(v, run=_run({}), which=lambda n: None if n == "docker" else "/x", apt=False)
+    assert got == ["docker isn't installed. (https://docs.docker.com/engine/install/)"]
+
+
+def test_on_ubuntu_each_missing_piece_names_its_apt_line():
+    got = H.machine_problems(run=_run({}), which=lambda n: None, apt=True)
+    assert got == ["git isn't installed. Install it: sudo apt install git",
+                   "docker isn't installed. Install it: sudo apt install docker.io docker-compose-v2"]
+    got = H.machine_problems(run=_run({"docker compose version": (1, "unknown command")}),
+                             which=lambda n: "/usr/bin/" + n, apt=True)
+    assert got == ["docker is here but its compose plugin isn't. Install it: sudo apt install docker-compose-v2"]
+
+
+def test_apt_system_reads_os_release(tmp_path):
+    f = tmp_path / "os-release"
+    f.write_text('NAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\n')
+    assert H._apt_system(f)
+    f.write_text('NAME="Linux Mint"\nID=linuxmint\nID_LIKE="ubuntu debian"\n')
+    assert H._apt_system(f)
+    f.write_text("ID=arch\n")
+    assert not H._apt_system(f)
+    assert not H._apt_system(tmp_path / "missing")
+
+
+def test_up_without_docker_says_so_before_asking_anything(monkeypatch):
+    # 2026-12-16, a bare Ubuntu: up asked for the key, then died in a traceback on `docker`.
+    monkeypatch.setattr(H, "machine_problems", lambda: ["docker isn't installed. Install it: x"])
+    monkeypatch.setattr(H, "ask", lambda *a, **k: pytest.fail("asked before checking the machine"))
+    with pytest.raises(H.HouseError, match="docker isn't installed"):
+        H.cmd_up(None)
+
+
+def test_project_running_is_false_without_docker():
+    def missing(cmd, **kw):
+        raise FileNotFoundError(2, "No such file or directory", "docker")
+    assert H._project_running("house", run=missing) is False
 
 
 class FakeBabelr:
@@ -472,3 +506,21 @@ def test_a_venv_left_without_pip_is_made_again(tmp_path):
     H.mcp_venv(src=src, venv=venv, run=run)
     assert len(made) == 1   # a whole venv is reused
 
+
+
+def test_a_refused_key_is_forgotten_in_the_terminal_too(tmp_path, monkeypatch):
+    # A stranger shouldn't have to find and edit house.env to fix a mistyped key.
+    env = tmp_path / "house.env"
+    H.write_env({"ANTHROPIC_API_KEY": "sk-ant-bad", "DAEMON_NAME": "Wren", "DAEMON_LABEL": "wren",
+                 "OWNER_USERNAME": "sam", "BABELR_PORT": "3000", "VESSEL_PORT": "8000"}, env)
+    real_read, real_write = H.read_env, H.write_env
+    monkeypatch.delenv("HOUSE_UI", raising=False)
+    monkeypatch.setattr(H, "read_env", lambda path=None: real_read(env))
+    monkeypatch.setattr(H, "write_env", lambda values, path=None: real_write(values, env))
+    monkeypatch.setattr(H, "machine_problems", lambda: [])
+    monkeypatch.setattr(H, "port_problems", lambda values: [])
+    monkeypatch.setattr(H, "check_api_key", lambda key: "refused")
+    with pytest.raises(H.HouseError, match="run ./house up again and paste the right one"):
+        H.cmd_up(None)
+    assert "ANTHROPIC_API_KEY" not in env.read_text()
+    assert "DAEMON_NAME=Wren" in env.read_text()

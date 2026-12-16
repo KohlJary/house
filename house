@@ -237,25 +237,49 @@ def check_api_key(key: str, opener=urllib.request.urlopen) -> str | None:
         return None
 
 
-def preflight(values: dict[str, str], run=subprocess.run, which=shutil.which) -> list[str]:
-    """Every problem we can see before building, in plain words."""
+def _apt_system(os_release: Path = Path("/etc/os-release")) -> bool:
+    """Ubuntu, Debian and their kin, where the exact apt line can be named."""
+    try:
+        lines = os_release.read_text().lower().splitlines()
+    except OSError:
+        return False
+    ids = " ".join(l.split("=", 1)[1] for l in lines if l.startswith(("id=", "id_like=")))
+    return "debian" in ids or "ubuntu" in ids
+
+
+def machine_problems(run=subprocess.run, which=shutil.which, apt: bool | None = None) -> list[str]:
+    """What this machine is missing, in plain words, each with the line that fixes it.
+    Asked before any question, so nobody types in a key on a machine that can't run the house
+    (2026-12-16: without docker, `up` asked for the key, then died in a Python traceback)."""
+    apt = _apt_system() if apt is None else apt
     problems = []
     if not which("git"):
-        problems.append("git isn't installed.")
+        problems.append("git isn't installed." + (" Install it: sudo apt install git" if apt else
+                                                  " (https://git-scm.com/downloads)"))
     if not which("docker"):
-        problems.append("docker isn't installed (https://docs.docker.com/engine/install/).")
-    else:
-        r = run(["docker", "compose", "version"], capture_output=True, text=True)
-        if r.returncode != 0:
-            problems.append("docker is here but the compose plugin isn't (docker compose version failed).")
-        r = run(["docker", "info"], capture_output=True, text=True)
-        if r.returncode != 0:
-            err = (r.stderr or "").lower()
-            if "permission denied" in err:
-                problems.append("docker needs permission: add yourself to the docker group "
-                                "(sudo usermod -aG docker $USER, then log in again).")
-            else:
-                problems.append("docker isn't running (start it: sudo systemctl start docker).")
+        problems.append("docker isn't installed." + (
+            " Install it: sudo apt install docker.io docker-compose-v2" if apt
+            else " (https://docs.docker.com/engine/install/)"))
+        return problems
+    r = run(["docker", "compose", "version"], capture_output=True, text=True)
+    if r.returncode != 0:
+        problems.append("docker is here but its compose plugin isn't." + (
+            " Install it: sudo apt install docker-compose-v2" if apt
+            else " (https://docs.docker.com/compose/install/)"))
+    r = run(["docker", "info"], capture_output=True, text=True)
+    if r.returncode != 0:
+        err = (r.stderr or "").lower()
+        if "permission denied" in err:
+            problems.append("docker needs permission: add yourself to the docker group "
+                            "(sudo usermod -aG docker $USER), then log out and back in "
+                            "(or run newgrp docker in this terminal).")
+        else:
+            problems.append("docker isn't running (start it: sudo systemctl start docker).")
+    return problems
+
+
+def port_problems(values: dict[str, str], run=subprocess.run) -> list[str]:
+    problems = []
     running = _project_running(values.get("HOUSE_PROJECT", "house"), run)
     for k in ("BABELR_PORT", "VESSEL_PORT"):
         port = int(values[k])
@@ -265,6 +289,15 @@ def preflight(values: dict[str, str], run=subprocess.run, which=shutil.which) ->
     return problems
 
 
+def preflight(values: dict[str, str], run=subprocess.run, which=shutil.which,
+              apt: bool | None = None) -> list[str]:
+    """Every problem we can see before building, in plain words."""
+    problems = machine_problems(run, which, apt)
+    if not which("docker"):
+        return problems
+    return problems + port_problems(values, run)
+
+
 def _port_taken(port: int) -> bool:
     with socket.socket() as s:
         s.settimeout(0.5)
@@ -272,7 +305,10 @@ def _port_taken(port: int) -> bool:
 
 
 def _project_running(project: str, run=subprocess.run) -> bool:
-    r = run(["docker", "compose", "-p", project, "ps", "-q"], capture_output=True, text=True, cwd=HERE)
+    try:
+        r = run(["docker", "compose", "-p", project, "ps", "-q"], capture_output=True, text=True, cwd=HERE)
+    except OSError:
+        return False
     return r.returncode == 0 and bool(r.stdout.strip())
 
 
@@ -623,19 +659,26 @@ def import_genesis(values: dict[str, str], state: dict) -> bool:
 
 
 def cmd_up(args) -> None:
+    problems = machine_problems()
+    if problems:
+        raise HouseError("Before the house can go up, this machine needs:\n"
+                         + "\n".join(f"  - {p}" for p in problems)
+                         + "\nThen run ./house up again.")
     existing = read_env()
     genesis = wants_genesis(existing)
     values = gather_config(existing, genesis=genesis)
     write_env(values)
-    problems = preflight(values)
+    problems = port_problems(values)
     why = check_api_key(values["ANTHROPIC_API_KEY"])
     if why:
-        if app_mode():
-            # The window can't edit house.env: forget the refused key, so trying again asks for it.
-            values.pop("ANTHROPIC_API_KEY")
-            write_env(values)
-            why = ("Anthropic refused that API key. Check it at console.anthropic.com, then try again "
-                   "and paste the right one.")
+        # Forget the refused key, so trying again asks for it: nobody should have to find and
+        # edit house.env to fix a typo (the window never could; the terminal asked it too, 12-16).
+        values.pop("ANTHROPIC_API_KEY")
+        write_env(values)
+        why = ("Anthropic refused that API key. Check it at console.anthropic.com, then run "
+               "./house up again and paste the right one." if not app_mode() else
+               "Anthropic refused that API key. Check it at console.anthropic.com, then try again "
+               "and paste the right one.")
         problems.insert(0, why)
     if problems:
         raise HouseError("Before the house can go up:\n" + "\n".join(f"  - {p}" for p in problems))

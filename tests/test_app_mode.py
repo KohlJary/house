@@ -141,7 +141,8 @@ def test_a_refused_key_is_forgotten_so_trying_again_asks(app, tmp_path, monkeypa
     real_read = H.read_env
     monkeypatch.setattr(H, "read_env", lambda path=None: real_read(env))
     monkeypatch.setattr(H, "write_env", lambda values, path=None: real_write(values, env))
-    monkeypatch.setattr(H, "preflight", lambda values: [])
+    monkeypatch.setattr(H, "machine_problems", lambda: [])
+    monkeypatch.setattr(H, "port_problems", lambda values: [])
     monkeypatch.setattr(H, "check_api_key", lambda key: "refused")
     with pytest.raises(H.HouseError, match="try again and paste the right one"):
         H.cmd_up(None)
