@@ -47,7 +47,7 @@ while True:
         if not data: break
         out(data); buf = (buf + data)[-2000:]
         tail = buf.rstrip(" ")
-        if re.search(r"API key \(console\.anthropic\.com\):\s*$", buf):
+        if re.search(r"API key \(console\.anthropic\.com\)[^\n]*:\s*$", buf):
             time.sleep(0.8); os.write(fd, (KEY + "\r").encode()); buf = ""
         elif re.search(r"username in the house \[[^\]]*\]:\s*$", buf):
             time.sleep(0.8); typ("maya"); buf = ""
