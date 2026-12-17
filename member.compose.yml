@@ -6,6 +6,9 @@ services:
     build:
       context: .
       dockerfile: vessel.Dockerfile
+      args:
+        # GIMP 3 and Apelles in the image (the easel): a member who paints by hand says WITH_APELLES=1.
+        WITH_APELLES: ${WITH_APELLES:-0}
     network_mode: host
     environment:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?member.env needs ANTHROPIC_API_KEY}
@@ -106,6 +109,14 @@ services:
       CASS_FEATURE_NEWS: ${CASS_FEATURE_NEWS:-0}
       CASS_FEATURE_SOCIAL_TRIAGE: ${CASS_FEATURE_SOCIAL_TRIAGE:-0}
       CASS_FEATURE_WORKSHOP_RUN: ${CASS_FEATURE_WORKSHOP_RUN:-0}
+      # Hands in GIMP (easel.py, Apelles): needs WITH_APELLES=1 for the image as well.
+      CASS_FEATURE_APELLES: ${CASS_FEATURE_APELLES:-0}
+      APELLES_BIN: /opt/apelles/bin/apelles
+      # The last day of the daemon's yes to the easel (YYYY-MM-DD; empty: no end).
+      APELLES_UNTIL: ${APELLES_UNTIL:-}
+      # The art study's autonomous actions (a diffusion model studying and building a house
+      # style) were on for every member with CASS_PROFILE=full. Off unless member.env turns it on.
+      CASS_FEATURE_ART_STUDY: ${CASS_FEATURE_ART_STUDY:-0}
       GPU_BROKER_URL: ${GPU_BROKER_URL:-http://127.0.0.1:8095}
       GPU_BROKER_TOKEN: ${GPU_BROKER_TOKEN:-}
       # Which broker catalog entry her LLM lease reserves (its VRAM). Must match the model she runs.
