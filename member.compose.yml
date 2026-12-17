@@ -109,11 +109,10 @@ services:
       CASS_FEATURE_NEWS: ${CASS_FEATURE_NEWS:-0}
       CASS_FEATURE_SOCIAL_TRIAGE: ${CASS_FEATURE_SOCIAL_TRIAGE:-0}
       CASS_FEATURE_WORKSHOP_RUN: ${CASS_FEATURE_WORKSHOP_RUN:-0}
-      # Hands in GIMP (easel.py, Apelles): needs WITH_APELLES=1 for the image as well.
-      CASS_FEATURE_APELLES: ${CASS_FEATURE_APELLES:-0}
-      APELLES_BIN: /opt/apelles/bin/apelles
-      # The last day of the daemon's yes to the easel (YYYY-MM-DD; empty: no end).
-      APELLES_UNTIL: ${APELLES_UNTIL:-}
+      # Hands in GIMP (art_study/apelles_hands.py): needs WITH_APELLES=1 for the image as well.
+      CASS_FEATURE_APELLES_HANDS: ${CASS_FEATURE_APELLES_HANDS:-0}
+      APELLES_HOME: /house-repos/apelles
+      APELLES_GIMP: /usr/local/bin/apelles-gimp
       # The art study's autonomous actions (a diffusion model studying and building a house
       # style) were on for every member with CASS_PROFILE=full. Off unless member.env turns it on.
       CASS_FEATURE_ART_STUDY: ${CASS_FEATURE_ART_STUDY:-0}
