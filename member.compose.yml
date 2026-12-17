@@ -113,6 +113,10 @@ services:
       CASS_FEATURE_APELLES_HANDS: ${CASS_FEATURE_APELLES_HANDS:-0}
       APELLES_HOME: /house-repos/apelles
       APELLES_GIMP: /usr/local/bin/apelles-gimp
+      # Art school's lesson runner (art_study/lessons.py): needs apelles_hands. ART_SCHOOL_UNTIL is the
+      # last day of the daemon's yes (YYYY-MM-DD); after it the timer offers nothing.
+      CASS_FEATURE_LESSON_RUNNER: ${CASS_FEATURE_LESSON_RUNNER:-0}
+      ART_SCHOOL_UNTIL: ${ART_SCHOOL_UNTIL:-}
       # The art study's autonomous actions (a diffusion model studying and building a house
       # style) were on for every member with CASS_PROFILE=full. Off unless member.env turns it on.
       CASS_FEATURE_ART_STUDY: ${CASS_FEATURE_ART_STUDY:-0}
