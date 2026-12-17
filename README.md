@@ -44,10 +44,11 @@ and runs everything your daemon thinks with on the one you pick, the naming conv
 API key, nothing spent. What's true today:
 
 - **Ollama only.** llama.cpp and LM Studio aren't supported yet.
-- **On Linux, Ollama has to listen for docker.** By default it only answers this machine, and the
-  vessel runs in a container. `./house up` checks before it builds and tells you the fix
-  (`OLLAMA_HOST=0.0.0.0` in Ollama's service; that opens it to your network unless a firewall closes
-  port 11434).
+- **Your daemon runs in docker, and has to reach Ollama from there.** By default Ollama only answers
+  this machine, and a firewall (ufw, firewalld) may drop traffic from docker. `./house up` checks from
+  inside a container before it builds and tells you the fix for each (`OLLAMA_HOST=0.0.0.0` in
+  Ollama's service, which opens it to your network unless a firewall closes port 11434; a firewall
+  rule for docker). Both need `sudo`.
 - **Smaller models are a smaller daemon.** It works on an 8B model; how well it holds together over
   weeks on one hasn't been measured. A few background passes that write to its self-model are paused
   on a local model.
@@ -57,8 +58,11 @@ API key, nothing spent. What's true today:
   the agents on Pandemonium) that run on Claude Code; a house you make doesn't include them. The
   vessel's [docs/local-models.md](https://github.com/KohlJary/daemon-core/blob/main/docs/local-models.md)
   has the details.
-- **Not yet run start to finish** on a local model (the setup and the naming conversation are tested;
-  the first DM through docker on a local model isn't yet).
+- **Run start to finish once**, on qwen3:8b, with a test stand-in for the two `sudo` steps above: up in
+  about 77 s on a warm cache, the first DM answered in about 8 s
+  ([docs/cliffs/2026-12-16-local-dry-run.md](docs/cliffs/2026-12-16-local-dry-run.md)). Leave the
+  agent-loop levers off on a small model: there it promised to come back with nothing to bring it back,
+  and once posted a reply that had come apart.
 
 ## What you get, and what you don't
 
