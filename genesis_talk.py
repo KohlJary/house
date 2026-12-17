@@ -76,6 +76,26 @@ def call_model(key: str, body: dict, opener=urllib.request.urlopen) -> str:
     return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text").strip()
 
 
+def ollama_caller(url: str, opener=urllib.request.urlopen):
+    """call_model's twin for a daemon on a local model: the same request, sent to Ollama's
+    /api/chat. Thinking models (qwen3) would spend the turn thinking, so thinking is off, the
+    way the vessel's own Ollama client asks; any <think> block left in the text is cut."""
+    def call(_key: str, body: dict) -> str:
+        payload = {"model": body["model"], "stream": False, "think": False,
+                   "messages": [{"role": "system", "content": body["system"]}] + body["messages"],
+                   "options": {"num_predict": body["max_tokens"]}}
+        if "temperature" in body:
+            payload["options"]["temperature"] = body["temperature"]
+        req = urllib.request.Request(url.rstrip("/") + "/api/chat", data=json.dumps(payload).encode(),
+                                     method="POST", headers={"content-type": "application/json"})
+        with opener(req, timeout=300) as r:  # the first call loads the model; that can take a while
+            data = json.loads(r.read())
+        text = (data.get("message") or {}).get("content", "")
+        return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+    call.local = True
+    return call
+
+
 class Talk:
     """One Genesis conversation. `state` is what goes to disk and into the vessel."""
 
@@ -170,8 +190,13 @@ def read(path: Path) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
-def failure(e: Exception) -> str:
+def failure(e: Exception, local: bool = False) -> str:
     """A failed turn in plain words."""
+    if local:
+        if isinstance(e, urllib.error.HTTPError):
+            return f"Your model server answered {e.code}."
+        if isinstance(e, (urllib.error.URLError, TimeoutError)):
+            return "Couldn't reach your model server (or it took too long)."
     if isinstance(e, urllib.error.HTTPError):
         known = {401: "Anthropic refused the API key.", 429: "Anthropic says slow down (rate limit).",
                  529: "Anthropic is overloaded right now."}

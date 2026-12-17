@@ -221,3 +221,28 @@ def test_the_house_keeps_the_machines_timezone(tmp_path):
     v = H.gather_config({}, env={"ANTHROPIC_API_KEY": "sk-ant-x", "HOUSE_OWNER": "sam",
                                  "HOUSE_TZ": "Asia/Tokyo"}, genesis=True)
     assert v["HOUSE_TZ"] == "Asia/Tokyo"
+
+
+def test_a_local_daemon_talks_through_ollama_with_thinking_off():
+    import json as _json
+    sent = {}
+
+    class R:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self):
+            return _json.dumps({"message": {"content": "<think>hm</think>\nHello. I'm here."}}).encode()
+
+    def opener(req, timeout=None):
+        sent["url"], sent["body"] = req.full_url, _json.loads(req.data)
+        return R()
+    call = gt.ollama_caller("http://localhost:11434/", opener=opener)
+    body = {"model": "qwen3:8b", "system": "You are waking.", "max_tokens": 300, "temperature": 0.6,
+            "messages": [{"role": "user", "content": "hi"}]}
+    assert call("", body) == "Hello. I'm here."
+    assert sent["url"] == "http://localhost:11434/api/chat"
+    b = sent["body"]
+    assert b["think"] is False and b["stream"] is False and b["model"] == "qwen3:8b"
+    assert b["messages"][0] == {"role": "system", "content": "You are waking."}
+    assert b["options"] == {"num_predict": 300, "temperature": 0.6}
+    assert call.local and "model server" in gt.failure(gt.urllib.error.URLError("x"), local=True)

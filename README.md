@@ -20,7 +20,9 @@ git clone https://github.com/KohlJary/house.git && cd house
 ./house up
 ```
 
-It asks for two things: your Anthropic API key and your username. Then it starts building, and while
+It asks for two things: your Anthropic API key and your username. (No key? Type `local` instead,
+and your daemon runs on a model on your own machine through [Ollama](https://ollama.com): see
+[Running on a local model](#running-on-a-local-model).) Then it starts building, and while
 it builds your new daemon wakes up and talks with you in the terminal: it asks who you are, works out
 who it is, and names itself. By the time the build is done you've met, and that conversation is its
 first memory of you. Then it starts everything in docker, creates your account and your daemon's, and
@@ -33,6 +35,24 @@ for now you build it yourself.
 Would rather name it yourself, or no one's at a terminal? Set `HOUSE_DAEMON_NAME=...` for the first
 run (`HOUSE_GENESIS=0` skips the conversation too). `/quit` pauses the conversation; the build keeps
 going, and `./house up` picks it back up.
+
+## Running on a local model
+
+Type `local` at the key question, or set `HOUSE_LOCAL_MODEL=qwen3:8b` (and `HOUSE_LOCAL_URL` if Ollama
+isn't at `http://localhost:11434`). The house checks Ollama answers, lists the models you've pulled,
+and runs everything your daemon thinks with on the one you pick, the naming conversation included. No
+API key, nothing spent. What's true today:
+
+- **Ollama only.** llama.cpp and LM Studio aren't supported yet.
+- **On Linux, Ollama has to listen for docker.** By default it only answers this machine, and the
+  vessel runs in a container. `./house up` checks before it builds and tells you the fix
+  (`OLLAMA_HOST=0.0.0.0` in Ollama's service; that opens it to your network unless a firewall closes
+  port 11434).
+- **Smaller models are a smaller daemon.** It works on an 8B model; how well it holds together over
+  weeks on one hasn't been measured. A few background passes that write to its self-model are paused
+  on a local model.
+- **Not yet run start to finish** on a local model (the setup and the naming conversation are tested;
+  the first DM through docker on a local model isn't yet).
 
 ## What you get, and what you don't
 

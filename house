@@ -17,9 +17,9 @@
   ./house member up|genesis|name|join|status|logs|down SLUG
                     another daemon in a house that's already running (its own vessel)
 
-Needs docker with the compose plugin, git, and an Anthropic API key. Nothing here
-talks to anyone else's house: your daemon runs on your key, your data stays in
-docker volumes on this machine.
+Needs docker with the compose plugin, git, and an Anthropic API key or a local model
+(Ollama). Nothing here talks to anyone else's house: your daemon runs on your key or
+your model, your data stays in docker volumes on this machine.
 """
 from __future__ import annotations
 
@@ -172,11 +172,20 @@ def gather_config(existing: dict[str, str], env=os.environ, genesis: bool = Fals
     """Everything house.env needs. Keeps what's there; asks only for what's missing.
     With genesis, the daemon's name isn't asked: it chooses one while the house builds."""
     v = dict(existing)
-    if not v.get("ANTHROPIC_API_KEY"):
-        key = env.get("ANTHROPIC_API_KEY") or ask("Your Anthropic API key (console.anthropic.com)", secret=True)
-        if not key.startswith("sk-ant-"):
-            raise HouseError("That doesn't look like an Anthropic API key (they start with sk-ant-).")
-        v["ANTHROPIC_API_KEY"] = key
+    if not v.get("ANTHROPIC_API_KEY") and not v.get("LLM_LOCAL_MODEL"):
+        if env.get("HOUSE_LOCAL_MODEL"):
+            key = "local"
+        else:
+            key = env.get("ANTHROPIC_API_KEY") or ask(
+                "Your Anthropic API key (console.anthropic.com), or local to run on a model on this "
+                "machine (Ollama)", secret=True)
+        if key.strip().lower() == "local":
+            v.update(choose_local_model(env))
+        elif not key.startswith("sk-ant-"):
+            raise HouseError("That doesn't look like an Anthropic API key (they start with sk-ant-). "
+                             "Type local to run on a model on this machine instead.")
+        else:
+            v["ANTHROPIC_API_KEY"] = key
     if not v.get("DAEMON_NAME") and not genesis:
         while True:
             name = env.get("HOUSE_DAEMON_NAME") or ask("Your daemon's name (you can't use Cass)")
@@ -215,6 +224,98 @@ def gather_config(existing: dict[str, str], env=os.environ, genesis: bool = Fals
     # from 22:12 your time happened "this morning, at 3:13" (2026-12-14).
     v.setdefault("HOUSE_TZ", env.get("HOUSE_TZ") or host_timezone())
     return v
+
+
+# ---------------------------------------------------------------- a local model
+
+OLLAMA_URL = "http://localhost:11434"
+# Inside the vessel's container, "localhost" is the container. compose.yml maps
+# host.docker.internal to this machine (Linux needs the host-gateway line; Docker Desktop has it).
+DOCKER_HOST_NAME = "host.docker.internal"
+# Asked in this order when no model is named: the vessel's local mode was built on qwen3:14b.
+LIKED_MODELS = ("qwen3:14b", "qwen3:8b", "qwen3", "qwen2.5:14b", "llama3.1:8b")
+
+
+def ollama_models(url: str, opener=urllib.request.urlopen) -> list[str] | None:
+    """The models an Ollama server has pulled, or None if it can't be reached."""
+    try:
+        with opener(url.rstrip("/") + "/api/tags", timeout=5) as r:
+            return [m["name"] for m in json.loads(r.read()).get("models", [])]
+    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def pick_model(models: list[str]) -> str:
+    """The default offered: a model the vessel's local mode is known to run on, else the first."""
+    for liked in LIKED_MODELS:
+        for m in models:
+            if m == liked or m.startswith(liked + ":") or m.startswith(liked + "-"):
+                return m
+    return models[0]
+
+
+def vessel_side_url(url: str) -> str:
+    """The same server, as the vessel's container reaches it."""
+    return re.sub(r"//(localhost|127\.0\.0\.1|0\.0\.0\.0)(?=[:/]|$)", "//" + DOCKER_HOST_NAME, url)
+
+
+def choose_local_model(env=os.environ, opener=urllib.request.urlopen) -> dict[str, str]:
+    """Run the daemon on Ollama instead of Anthropic: check the server answers, list what it
+    has, pick one. Everything the vessel thinks with goes there (its LLM_LOCAL_MODEL: chat,
+    the agent loop, internal work), and the naming conversation does too. No API key."""
+    url = (env.get("HOUSE_LOCAL_URL") or ask("Your Ollama server", OLLAMA_URL)).strip().rstrip("/")
+    models = ollama_models(url, opener)
+    if models is None:
+        raise HouseError(f"Nothing answered at {url}. Is Ollama running? (https://ollama.com; then "
+                         "`ollama serve`, or start its service.)")
+    if not models:
+        raise HouseError(f"Ollama at {url} has no models yet. Pull one, then ./house up again: "
+                         "ollama pull qwen3:8b (about 5 GB) runs on most machines with a GPU.")
+    chosen = env.get("HOUSE_LOCAL_MODEL")
+    if not chosen:
+        say(f"  Ollama has: {', '.join(models)}")
+        chosen = ask("Which model should your daemon run on", pick_model(models))
+    chosen = chosen.strip()
+    if chosen not in models:
+        raise HouseError(f"Ollama at {url} doesn't have {chosen}. Pull it (ollama pull {chosen}), or "
+                         f"pick one it has: {', '.join(models)}.")
+    return {"LLM_LOCAL_MODEL": chosen, "HOUSE_LOCAL_URL": url, "OLLAMA_BASE_URL": vessel_side_url(url),
+            "OLLAMA_ENABLED": "true", "OLLAMA_MODEL": chosen, "OLLAMA_CHAT_MODEL": chosen}
+
+
+def local_problems(values: dict[str, str], opener=urllib.request.urlopen, system=sys.platform) -> list[str]:
+    """Before building: the model is still there, and (on Linux) the vessel's container will be
+    able to reach it. Ollama listens on 127.0.0.1 by default, which a container can't reach;
+    seen from here, the docker bridge address answering is the sign it can."""
+    url, model = values["HOUSE_LOCAL_URL"], values["LLM_LOCAL_MODEL"]
+    models = ollama_models(url, opener)
+    if models is None:
+        return [f"Nothing answered at {url}. Is Ollama running?"]
+    if model not in models:
+        return [f"Ollama at {url} doesn't have {model} any more. ollama pull {model}, or change "
+                "LLM_LOCAL_MODEL in house.env."]
+    if system.startswith("linux") and DOCKER_HOST_NAME in values.get("OLLAMA_BASE_URL", ""):
+        port = re.search(r":(\d+)", url.split("//", 1)[-1])
+        bridge = f"http://{docker_bridge_ip()}:{port.group(1) if port else '11434'}"
+        if ollama_models(bridge, opener) is None:
+            return [f"Ollama answers on {url}, but only on this machine's loopback, so the vessel's "
+                    "container can't reach it. Make it listen for docker too: sudo systemctl edit "
+                    "ollama, add the two lines [Service] and Environment=OLLAMA_HOST=0.0.0.0, then "
+                    "sudo systemctl restart ollama. (That also opens it to your network unless a "
+                    "firewall closes port 11434; Ollama has no password.)"]
+    return []
+
+
+def docker_bridge_ip(run=subprocess.run) -> str:
+    """docker0's address, the one host.docker.internal maps to on Linux."""
+    try:
+        out = run(["ip", "-4", "-o", "addr", "show", "docker0"], capture_output=True, text=True).stdout
+        m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", out)
+        if m:
+            return m.group(1)
+    except OSError:
+        pass
+    return "172.17.0.1"
 
 
 # ---------------------------------------------------------------- preflight
@@ -550,8 +651,10 @@ def build_while_talking(values: dict[str, str], popen=subprocess.Popen, inp=None
     inp = inp or talk_input
 
     if talk is None:
-        talk = gt.Talk(gt.load(SRC / "vessel"), values["ANTHROPIC_API_KEY"],
-                       model=values.get("CASS_CHAT_MODEL") or None, state=gt.read(GENESIS_FILE))
+        local = values.get("LLM_LOCAL_MODEL")
+        talk = gt.Talk(gt.load(SRC / "vessel"), values.get("ANTHROPIC_API_KEY", ""),
+                       model=local or values.get("CASS_CHAT_MODEL") or None, state=gt.read(GENESIS_FILE),
+                       caller=gt.ollama_caller(values["HOUSE_LOCAL_URL"]) if local else gt.call_model)
     building = {**values, "DAEMON_NAME": PLACEHOLDER_NAME, "DAEMON_LABEL": "unnamed"}
     with open(BUILD_LOG, "w") as log:
         build = popen(["docker", "compose", "-p", values["HOUSE_PROJECT"], "--env-file", str(ENV_FILE),
@@ -572,7 +675,7 @@ def build_while_talking(values: dict[str, str], popen=subprocess.Popen, inp=None
         except Exception as e:  # a failed model call: say so, keep the conversation
             if talk.state["messages"] and talk.state["messages"][-1]["role"] == "user":
                 talk.state["messages"].pop()
-            say(f"  ({gt.failure(e)} Say that again in a moment.)")
+            say(f"  ({gt.failure(e, local=getattr(talk.caller, 'local', False))} Say that again in a moment.)")
             return None
 
     if not talk.name:
@@ -593,7 +696,9 @@ def build_while_talking(values: dict[str, str], popen=subprocess.Popen, inp=None
             first = turn(talk.opening)
             if first is None:
                 build.terminate()
-                raise HouseError("The new daemon couldn't speak. Check your key, then ./house up again.")
+                raise HouseError("The new daemon couldn't speak. Check your "
+                                 + ("model server" if values.get("LLM_LOCAL_MODEL") else "key")
+                                 + ", then ./house up again.")
             them(first)
         gt.save(GENESIS_FILE, talk.state)
         while not talk.name:
@@ -669,7 +774,9 @@ def cmd_up(args) -> None:
     values = gather_config(existing, genesis=genesis)
     write_env(values)
     problems = port_problems(values)
-    why = check_api_key(values["ANTHROPIC_API_KEY"])
+    if values.get("LLM_LOCAL_MODEL"):
+        problems = local_problems(values) + problems
+    why = check_api_key(values["ANTHROPIC_API_KEY"]) if values.get("ANTHROPIC_API_KEY") else None
     if why:
         # Forget the refused key, so trying again asks for it: nobody should have to find and
         # edit house.env to fix a typo (the window never could; the terminal asked it too, 12-16).
@@ -707,7 +814,27 @@ def cmd_up(args) -> None:
         wait_healthy(f"http://127.0.0.1:{vp}/health", "the vessel", 300)
         state["vessel_restarted"] = True
         save_state(state)
+    if values.get("LLM_LOCAL_MODEL"):
+        why = vessel_reaches_model(values)
+        if why:
+            say()
+            say(f"  Careful: {why}")
     print_welcome(values)
+
+
+def vessel_reaches_model(values: dict[str, str]) -> str | None:
+    """Asked from inside the vessel's container, once it's up: does the local model answer?
+    None if it does."""
+    url = values["OLLAMA_BASE_URL"].rstrip("/") + "/api/tags"
+    r = compose(values, "exec", "-T", "vessel", "python", "-c",
+                f"import urllib.request; urllib.request.urlopen({url!r}, timeout=5)",
+                check=False, capture=True)
+    if r.returncode == 0:
+        return None
+    return (f"the vessel can't reach your model at {values['OLLAMA_BASE_URL']}, so your daemon can't "
+            "answer yet. If Ollama runs on this machine, make it listen for docker (sudo systemctl edit "
+            "ollama: [Service] and Environment=OLLAMA_HOST=0.0.0.0, then sudo systemctl restart ollama), "
+            "then ./house up again.")
 
 
 def print_welcome(values: dict[str, str]) -> None:

@@ -40,6 +40,19 @@ project of its own on ports 13300/18300, nowhere near a live house), and what we
 
 ## Open
 
+- **A local model instead of a key** (2026-12-16): at the key question, type `local` (or set
+  `HOUSE_LOCAL_MODEL`, and `HOUSE_LOCAL_URL` if Ollama isn't on localhost:11434). `./house up` checks
+  Ollama answers, lists its models, offers one (qwen3:14b when it's there; the vessel's local mode was
+  built on it), and writes the vessel's `LLM_LOCAL_MODEL`, so chat, the agent loop and internal work
+  all run there; the naming conversation does too. Tested: the setup questions and checks, and a
+  Genesis talk on qwen3:8b through this machine's Ollama. **Not tested yet:** a whole `./house up` to
+  the first DM on a local model (the next item, a dry run on a local model). Ollama only: llama.cpp's
+  and LM Studio's OpenAI-style servers aren't something the vessel's local mode speaks yet. A second
+  daemon (`./house member up`) still asks for a key. On Linux, Ollama listens on 127.0.0.1 unless told
+  otherwise, which the vessel's container can't reach; `./house up` catches that before building and
+  says the fix. Some of what the vessel does is paused in local mode (its writes to the self-model;
+  `LLM_LOCAL_SKIP` in the vessel's llm_config.py lists them).
+
 - **The visitor door** (door/, `./house door on`, 2026-12-15) is tested with a stand-in vessel in a
   phone-sized browser and the vessel's side through its own app with a fake model; not yet a real
   turn on a real house, and not yet behind a public address. Its per-address limit trusts the

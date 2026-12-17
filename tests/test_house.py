@@ -524,3 +524,88 @@ def test_a_refused_key_is_forgotten_in_the_terminal_too(tmp_path, monkeypatch):
         H.cmd_up(None)
     assert "ANTHROPIC_API_KEY" not in env.read_text()
     assert "DAEMON_NAME=Wren" in env.read_text()
+
+
+# ---------------------------------------------------------------- a local model
+
+class _Resp:
+    def __init__(self, body: bytes):
+        self.body = body
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        return False
+    def read(self):
+        return self.body
+
+
+def _ollama(models_by_url):
+    """An opener: each base URL answers /api/tags with its models; unknown URLs don't answer."""
+    import json as _json
+    import urllib.error as _ue
+
+    def opener(url, timeout=None):
+        url = url if isinstance(url, str) else url.full_url
+        for base, models in models_by_url.items():
+            if url == base + "/api/tags":
+                return _Resp(_json.dumps({"models": [{"name": m} for m in models]}).encode())
+        raise _ue.URLError("refused")
+    return opener
+
+
+def test_local_instead_of_a_key_writes_the_vessels_local_mode(monkeypatch):
+    monkeypatch.setattr(H, "ollama_models", lambda url, opener=None: ["llama3.2:3b", "qwen3:8b"])
+    v = H.gather_config({}, env={**ENV, "ANTHROPIC_API_KEY": "", "HOUSE_LOCAL_MODEL": "qwen3:8b"})
+    assert "ANTHROPIC_API_KEY" not in v
+    assert v["LLM_LOCAL_MODEL"] == "qwen3:8b" and v["OLLAMA_ENABLED"] == "true"
+    assert v["HOUSE_LOCAL_URL"] == "http://localhost:11434"
+    assert v["OLLAMA_BASE_URL"] == "http://host.docker.internal:11434"
+    assert H.gather_config(v, env={}) == v  # a second `up` asks nothing, keeps it local
+
+
+def test_typing_local_at_the_key_question_asks_for_the_server_and_offers_a_model(monkeypatch):
+    asked = []
+    answers = {"Your Anthropic API key": "local", "Your Ollama server": "", "Which model": ""}
+
+    def ask(prompt, default="", secret=False, talk=False):
+        asked.append(prompt)
+        got = next(a for p, a in answers.items() if prompt.startswith(p))
+        return got or default
+    monkeypatch.setattr(H, "ask", ask)
+    monkeypatch.setattr(H, "say", lambda *a: None)
+    monkeypatch.setattr(H, "ollama_models", lambda url, opener=None: ["llama3.2:3b", "qwen3:14b"])
+    v = H.gather_config({}, env={k: x for k, x in ENV.items() if k != "ANTHROPIC_API_KEY"})
+    assert v["LLM_LOCAL_MODEL"] == "qwen3:14b"  # the one the vessel's local mode was built on
+    assert len(asked) == 3
+
+
+def test_local_setup_says_what_is_wrong_in_plain_words():
+    with pytest.raises(SystemExit, match="Is Ollama running"):
+        H.choose_local_model({"HOUSE_LOCAL_URL": "http://localhost:11434"}, opener=_ollama({}))
+    with pytest.raises(SystemExit, match="no models yet"):
+        H.choose_local_model({"HOUSE_LOCAL_URL": "http://localhost:11434"},
+                             opener=_ollama({"http://localhost:11434": []}))
+    with pytest.raises(SystemExit, match="ollama pull qwen3:14b"):
+        H.choose_local_model({"HOUSE_LOCAL_URL": "http://localhost:11434", "HOUSE_LOCAL_MODEL": "qwen3:14b"},
+                             opener=_ollama({"http://localhost:11434": ["llama3.2:3b"]}))
+
+
+def test_the_vessel_reaches_a_local_server_through_the_docker_host_name():
+    assert H.vessel_side_url("http://127.0.0.1:11434") == "http://host.docker.internal:11434"
+    assert H.vessel_side_url("http://localhost") == "http://host.docker.internal"
+    assert H.vessel_side_url("http://gpu-box.lan:11434") == "http://gpu-box.lan:11434"
+    assert H.pick_model(["mistral:7b", "llama3.1:8b-instruct-q8_0"]) == "llama3.1:8b-instruct-q8_0"
+    assert H.pick_model(["mistral:7b"]) == "mistral:7b"
+
+
+def test_ollama_on_loopback_only_is_caught_before_the_build(monkeypatch):
+    monkeypatch.setattr(H, "docker_bridge_ip", lambda: "172.17.0.1")
+    v = {"HOUSE_LOCAL_URL": "http://localhost:11434", "LLM_LOCAL_MODEL": "qwen3:8b",
+         "OLLAMA_BASE_URL": "http://host.docker.internal:11434"}
+    loopback = _ollama({"http://localhost:11434": ["qwen3:8b"]})
+    (why,) = H.local_problems(v, opener=loopback, system="linux")
+    assert "OLLAMA_HOST=0.0.0.0" in why
+    both = _ollama({"http://localhost:11434": ["qwen3:8b"], "http://172.17.0.1:11434": ["qwen3:8b"]})
+    assert H.local_problems(v, opener=both, system="linux") == []
+    assert H.local_problems(v, opener=loopback, system="darwin") == []  # Docker Desktop reaches it
+    assert "any more" in H.local_problems({**v, "LLM_LOCAL_MODEL": "gone:1b"}, opener=both, system="linux")[0]

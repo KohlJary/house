@@ -64,8 +64,13 @@ services:
         condition: service_healthy
     ports:
       - '${HOUSE_BIND:-127.0.0.1}:${VESSEL_PORT:-8000}:8000'
+    # A local model on this machine (Ollama) is host.docker.internal from inside; Docker
+    # Desktop maps it already, Linux needs this line.
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     environment:
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?run ./house up first}
+      # Empty when the daemon runs on a local model (LLM_LOCAL_MODEL in house.env).
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?run ./house up first}
       CASS_DAEMON_LABEL: ${DAEMON_LABEL:?run ./house up first}
       CASS_DAEMON_NAME: ${DAEMON_NAME:?run ./house up first}
