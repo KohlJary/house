@@ -598,14 +598,52 @@ def test_the_vessel_reaches_a_local_server_through_the_docker_host_name():
     assert H.pick_model(["mistral:7b"]) == "mistral:7b"
 
 
-def test_ollama_on_loopback_only_is_caught_before_the_build(monkeypatch):
-    monkeypatch.setattr(H, "docker_bridge_ip", lambda: "172.17.0.1")
+def test_a_model_a_container_cant_reach_is_caught_before_the_build():
+    import types
     v = {"HOUSE_LOCAL_URL": "http://localhost:11434", "LLM_LOCAL_MODEL": "qwen3:8b",
          "OLLAMA_BASE_URL": "http://host.docker.internal:11434"}
-    loopback = _ollama({"http://localhost:11434": ["qwen3:8b"]})
-    (why,) = H.local_problems(v, opener=loopback, system="linux")
-    assert "OLLAMA_HOST=0.0.0.0" in why
-    both = _ollama({"http://localhost:11434": ["qwen3:8b"], "http://172.17.0.1:11434": ["qwen3:8b"]})
-    assert H.local_problems(v, opener=both, system="linux") == []
-    assert H.local_problems(v, opener=loopback, system="darwin") == []  # Docker Desktop reaches it
-    assert "any more" in H.local_problems({**v, "LLM_LOCAL_MODEL": "gone:1b"}, opener=both, system="linux")[0]
+    here = _ollama({"http://localhost:11434": ["qwen3:8b"]})
+    asked = []
+
+    def blocked(cmd, **kw):
+        asked.append(cmd)
+        return types.SimpleNamespace(returncode=1, stderr="URLError: timed out", stdout="")
+    (why,) = H.local_problems(v, opener=here, run=blocked)
+    assert "OLLAMA_HOST=0.0.0.0" in why and "ufw" in why
+    probe = asked[0]
+    assert probe[:3] == ["docker", "run", "--rm"] and "host.docker.internal:host-gateway" in probe
+    assert H.VESSEL_BASE_IMAGE in probe and "http://host.docker.internal:11434/api/tags" in probe[-1]
+    fine = lambda cmd, **kw: types.SimpleNamespace(returncode=0, stderr="", stdout="")
+    assert H.local_problems(v, opener=here, run=fine) == []
+    assert "any more" in H.local_problems({**v, "LLM_LOCAL_MODEL": "gone:1b"}, opener=here, run=fine)[0]
+    # A server elsewhere on the network isn't probed from docker before the build.
+    elsewhere = {**v, "HOUSE_LOCAL_URL": "http://gpu-box:11434", "OLLAMA_BASE_URL": "http://gpu-box:11434"}
+    assert H.local_problems(elsewhere, opener=_ollama({"http://gpu-box:11434": ["qwen3:8b"]}),
+                            run=lambda *a, **k: pytest.fail("probed")) == []
+
+
+def test_a_crash_looping_vessel_is_named_not_waited_on(monkeypatch):
+    import types
+    import urllib.error as _ue
+    monkeypatch.setattr(H, "say", lambda *a: None)
+    monkeypatch.setattr(H.time, "sleep", lambda s: None)
+    logs = ("INFO: starting\nRuntimeError: Startup validation failed: ANTHROPIC_API_KEY not set\n"
+            "ERROR:    Application startup failed. Exiting.\n")
+
+    def run(cmd, **kw):
+        out = "restarting Restarting (3) 10 seconds ago" if "ps" in cmd else logs
+        return types.SimpleNamespace(stdout=out, returncode=0)
+    why = H.vessel_crashed({"HOUSE_PROJECT": "t"}, run=run)
+    assert "ANTHROPIC_API_KEY not set" in why and "Application startup failed" in why
+
+    def refuse(url, timeout=None):
+        raise _ue.URLError("refused")
+    with pytest.raises(SystemExit, match="keeps stopping"):
+        H.wait_healthy("http://x/health", "the vessel", 600, opener=refuse, crashed=lambda: why)
+    healthy = lambda cmd, **kw: types.SimpleNamespace(stdout="running Up 2 minutes (health: starting)")
+    assert H.vessel_crashed({"HOUSE_PROJECT": "t"}, run=healthy) is None
+
+
+def test_the_reachability_probe_uses_the_vessels_own_base_image():
+    first = next(l for l in (H.HERE / "vessel.Dockerfile").read_text().splitlines() if l.startswith("FROM"))
+    assert first.split()[1] == H.VESSEL_BASE_IMAGE

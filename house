@@ -232,6 +232,8 @@ OLLAMA_URL = "http://localhost:11434"
 # Inside the vessel's container, "localhost" is the container. compose.yml maps
 # host.docker.internal to this machine (Linux needs the host-gateway line; Docker Desktop has it).
 DOCKER_HOST_NAME = "host.docker.internal"
+# What the vessel image builds on (vessel.Dockerfile), so the reachability probe pulls nothing extra.
+VESSEL_BASE_IMAGE = "python:3.12-slim"
 # Asked in this order when no model is named: the vessel's local mode was built on qwen3:14b.
 LIKED_MODELS = ("qwen3:14b", "qwen3:8b", "qwen3", "qwen2.5:14b", "llama3.1:8b")
 
@@ -283,10 +285,11 @@ def choose_local_model(env=os.environ, opener=urllib.request.urlopen) -> dict[st
             "OLLAMA_ENABLED": "true", "OLLAMA_MODEL": chosen, "OLLAMA_CHAT_MODEL": chosen}
 
 
-def local_problems(values: dict[str, str], opener=urllib.request.urlopen, system=sys.platform) -> list[str]:
-    """Before building: the model is still there, and (on Linux) the vessel's container will be
-    able to reach it. Ollama listens on 127.0.0.1 by default, which a container can't reach;
-    seen from here, the docker bridge address answering is the sign it can."""
+def local_problems(values: dict[str, str], opener=urllib.request.urlopen, run=subprocess.run) -> list[str]:
+    """Before building: the model is still there, and a container can reach it. Asked from a
+    throwaway container (the vessel's own base image), because two things only show from
+    inside one: Ollama listening on 127.0.0.1 (its default), and a firewall (ufw, firewalld)
+    dropping container-to-host traffic. The local dry run hit the second (2026-12-16)."""
     url, model = values["HOUSE_LOCAL_URL"], values["LLM_LOCAL_MODEL"]
     models = ollama_models(url, opener)
     if models is None:
@@ -294,28 +297,27 @@ def local_problems(values: dict[str, str], opener=urllib.request.urlopen, system
     if model not in models:
         return [f"Ollama at {url} doesn't have {model} any more. ollama pull {model}, or change "
                 "LLM_LOCAL_MODEL in house.env."]
-    if system.startswith("linux") and DOCKER_HOST_NAME in values.get("OLLAMA_BASE_URL", ""):
-        port = re.search(r":(\d+)", url.split("//", 1)[-1])
-        bridge = f"http://{docker_bridge_ip()}:{port.group(1) if port else '11434'}"
-        if ollama_models(bridge, opener) is None:
-            return [f"Ollama answers on {url}, but only on this machine's loopback, so the vessel's "
-                    "container can't reach it. Make it listen for docker too: sudo systemctl edit "
-                    "ollama, add the two lines [Service] and Environment=OLLAMA_HOST=0.0.0.0, then "
-                    "sudo systemctl restart ollama. (That also opens it to your network unless a "
-                    "firewall closes port 11434; Ollama has no password.)"]
-    return []
-
-
-def docker_bridge_ip(run=subprocess.run) -> str:
-    """docker0's address, the one host.docker.internal maps to on Linux."""
+    inside = values.get("OLLAMA_BASE_URL", "")
+    if DOCKER_HOST_NAME not in inside:
+        return []  # a server elsewhere on the network: the vessel checks it once it's up
+    probe = (f"import urllib.request; urllib.request.urlopen({inside.rstrip('/') + '/api/tags'!r}, "
+             "timeout=6)")
     try:
-        out = run(["ip", "-4", "-o", "addr", "show", "docker0"], capture_output=True, text=True).stdout
-        m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", out)
-        if m:
-            return m.group(1)
-    except OSError:
-        pass
-    return "172.17.0.1"
+        r = run(["docker", "run", "--rm", "--add-host", f"{DOCKER_HOST_NAME}:host-gateway",
+                 VESSEL_BASE_IMAGE, "python", "-c", probe], capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.TimeoutExpired):
+        return []  # couldn't ask; the vessel asks again once it's up
+    if r.returncode == 0:
+        return []
+    if "Unable to find image" in (r.stderr or "") and "pull" in (r.stderr or "").lower() and \
+            "error" in (r.stderr or "").lower():
+        return []  # no network for the image: not the model's problem
+    return [f"Ollama answers on {url}, but not from inside docker, where your daemon runs. Two "
+            "usual causes: Ollama listens only on this machine (sudo systemctl edit ollama, add "
+            "[Service] and Environment=OLLAMA_HOST=0.0.0.0, then sudo systemctl restart ollama; "
+            "that also opens it to your network unless a firewall closes port 11434, and Ollama has "
+            "no password), or a firewall drops traffic from docker to this machine (with ufw: "
+            "sudo ufw allow from 172.16.0.0/12 to any port 11434)."]
 
 
 # ---------------------------------------------------------------- preflight
@@ -493,10 +495,20 @@ def compose(values: dict[str, str], *args: str, check: bool = True, capture: boo
     return r
 
 
-def wait_healthy(url: str, what: str, timeout: float, opener=urllib.request.urlopen) -> None:
+def wait_healthy(url: str, what: str, timeout: float, opener=urllib.request.urlopen,
+                 crashed=None) -> None:
+    """Until `url` answers 200. `crashed`, if given, is asked every few tries: a reason the
+    service won't come up (it's crash-looping), so nobody waits the whole timeout for it."""
     say(f"Waiting for {what} ...")
     end = time.monotonic() + timeout
+    tries = 0
     while time.monotonic() < end:
+        tries += 1
+        if crashed and tries % 5 == 0:
+            why = crashed()
+            if why:
+                raise HouseError(f"{what} keeps stopping as it starts. Its last words:\n{why}\n"
+                                 "./house logs vessel shows the rest.")
         try:
             with opener(url, timeout=5) as r:
                 if r.status == 200:
@@ -763,6 +775,24 @@ def import_genesis(values: dict[str, str], state: dict) -> bool:
         return False
 
 
+def vessel_crashed(values: dict[str, str], run=subprocess.run) -> str | None:
+    """The vessel's last error lines if docker has restarted it more than once (a startup
+    that fails, again and again), else None. A local dry run waited 10 minutes on one
+    (2026-12-16)."""
+    r = run(["docker", "compose", "-p", values["HOUSE_PROJECT"], "ps", "-a", "--format",
+             "{{.State}} {{.Status}}", "vessel"], cwd=HERE, capture_output=True, text=True,
+            env=compose_env(values))
+    state = (r.stdout or "").strip().lower()
+    if "restarting" not in state and not state.startswith("exited"):
+        return None
+    logs = run(["docker", "compose", "-p", values["HOUSE_PROJECT"], "logs", "--no-log-prefix",
+                "--tail", "60", "vessel"], cwd=HERE, capture_output=True, text=True,
+               env=compose_env(values))
+    lines = [l for l in (logs.stdout or "").splitlines() if l.strip()]
+    errors = [l for l in lines if re.search(r"Error|error:|failed|Exception", l)]
+    return "\n".join("  " + l.strip()[:300] for l in (errors[-3:] or lines[-3:])) or "  (no output)"
+
+
 def cmd_up(args) -> None:
     problems = machine_problems()
     if problems:
@@ -800,12 +830,17 @@ def cmd_up(args) -> None:
         compose(values, "up", "-d", "--build")
     bp, vp = values["BABELR_PORT"], values["VESSEL_PORT"]
     wait_healthy(f"http://127.0.0.1:{bp}/health", "Babelr", 300)
-    wait_healthy(f"http://127.0.0.1:{vp}/health", "the vessel", 600)
+    wait_healthy(f"http://127.0.0.1:{vp}/health", "the vessel", 600,
+                 crashed=lambda: vessel_crashed(values))
     state = load_state()
     try:
         state = seed(values, state, Babelr(f"http://127.0.0.1:{bp}"), place_token_in_vessel(values))
     finally:
         save_state(state)
+    if values.get("LLM_LOCAL_MODEL"):
+        why = vessel_reaches_model(values)
+        if why:
+            raise HouseError(f"The house is up, but {why}")
     # Before the restart: the running vessel reads the memories the import stores when it starts.
     imported = import_genesis(values, state)
     save_state(state)
@@ -814,11 +849,6 @@ def cmd_up(args) -> None:
         wait_healthy(f"http://127.0.0.1:{vp}/health", "the vessel", 300)
         state["vessel_restarted"] = True
         save_state(state)
-    if values.get("LLM_LOCAL_MODEL"):
-        why = vessel_reaches_model(values)
-        if why:
-            say()
-            say(f"  Careful: {why}")
     print_welcome(values)
 
 
@@ -832,9 +862,10 @@ def vessel_reaches_model(values: dict[str, str]) -> str | None:
     if r.returncode == 0:
         return None
     return (f"the vessel can't reach your model at {values['OLLAMA_BASE_URL']}, so your daemon can't "
-            "answer yet. If Ollama runs on this machine, make it listen for docker (sudo systemctl edit "
+            "answer yet. If Ollama runs on this machine: make it listen for docker (sudo systemctl edit "
             "ollama: [Service] and Environment=OLLAMA_HOST=0.0.0.0, then sudo systemctl restart ollama), "
-            "then ./house up again.")
+            "and if a firewall is on, let docker reach port 11434 (ufw: sudo ufw allow from "
+            "172.16.0.0/12 to any port 11434). Then ./house up again.")
 
 
 def print_welcome(values: dict[str, str]) -> None:
@@ -844,8 +875,10 @@ def print_welcome(values: dict[str, str]) -> None:
     say("  (it's in house.env too; change it in Babelr's settings, then update house.env).")
     say(f"  {values['DAEMON_NAME']} is @{values['DAEMON_LABEL']}: send a DM, or say @{values['DAEMON_LABEL']} "
         f"in {values['HOUSE_SERVER']}.")
+    on = (f"on {values['LLM_LOCAL_MODEL']}, on this machine" if values.get("LLM_LOCAL_MODEL")
+          else "on your API key")
     say(f"  {values['DAEMON_NAME']} is new. Nothing carries over from anyone else's daemon, and it runs "
-        "on your API key.")
+        f"{on}.")
     say("  It starts quiet: chat only. ./house status shows the rest.")
     if app_mode():
         emit(done={"url": f"http://localhost:{values['BABELR_PORT']}", "email": values["OWNER_EMAIL"],
