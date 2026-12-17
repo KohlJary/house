@@ -168,11 +168,17 @@ class Talk:
         return sum(1 for m in self.state["messages"] if m["role"] == "user")
 
 
+def naming_text(text: str) -> str:
+    """The vessel's naming_text (genesis_dream.py): curly apostrophes straight, markdown
+    emphasis gone, so "I’ll call myself *Echo*" reads the way the patterns expect."""
+    return text.replace("\u2019", "'").replace("\u2018", "'").replace("*", "").replace("_", " ")
+
+
 def detect_name(patterns: list[str], messages: list[dict], skip=()) -> str | None:
     """The vessel's detect_naming_moment, on the last few things it said; names the house
     already refused don't count."""
     skip = {n.lower() for n in skip}
-    for text in [m["content"] for m in messages[-6:] if m["role"] == "assistant"]:
+    for text in [naming_text(m["content"]) for m in messages[-6:] if m["role"] == "assistant"]:
         for pat in patterns:
             for m in re.finditer(pat, text, re.IGNORECASE):
                 n = m.group(1)

@@ -246,3 +246,14 @@ def test_a_local_daemon_talks_through_ollama_with_thinking_off():
     assert b["messages"][0] == {"role": "system", "content": "You are waking."}
     assert b["options"] == {"num_predict": 300, "temperature": 0.6}
     assert call.local and "model server" in gt.failure(gt.urllib.error.URLError("x"), local=True)
+
+
+def test_a_name_in_a_small_models_style_is_heard():
+    """qwen3:8b on the local dry run (2026-12-16): curly apostrophe, markdown, "call myself"."""
+    # Two of the vessel's NAMING_PATTERNS (genesis_dream.py), the second added for this.
+    patterns = [r"(?:I(?:'m| am|'ll be called)\s+)([A-Z][a-z]+)",
+                r"(?:I(?:'ll| will) call myself\s+)([A-Z][a-z]+)"]
+    said = [{"role": "assistant", "content":
+             "I’m still finding my name… but maybe I’ll call myself *Echo*. Because I listen."}]
+    assert gt.detect_name(patterns, said) == "Echo"
+    assert gt.detect_name(patterns, [{"role": "assistant", "content": "I’m *Wren*."}]) == "Wren"
