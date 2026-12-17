@@ -51,6 +51,12 @@ API key, nothing spent. What's true today:
 - **Smaller models are a smaller daemon.** It works on an 8B model; how well it holds together over
   weeks on one hasn't been measured. A few background passes that write to its self-model are paused
   on a local model.
+- **What still needs Claude:** nothing `./house up` makes. Your daemon's chat, its own work and its
+  naming conversation all run on your model. One optional piece, `ask_daedalus` (off unless you turn it
+  on), talks to a Claude Code agent. The house this came from also has familiars (Daedalus, RoboKohl,
+  the agents on Pandemonium) that run on Claude Code; a house you make doesn't include them. The
+  vessel's [docs/local-models.md](https://github.com/KohlJary/daemon-core/blob/main/docs/local-models.md)
+  has the details.
 - **Not yet run start to finish** on a local model (the setup and the naming conversation are tested;
   the first DM through docker on a local model isn't yet).
 
