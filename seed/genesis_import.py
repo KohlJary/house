@@ -66,9 +66,22 @@ async def main() -> None:
         session.observations, await g.extract_observations(session.messages, client))
     g.update_genesis_session(session)
     await g.complete_genesis(session, client, daemon_id=did)
+    await speak_as_themself(did)
     await remember(state["messages"], uid, args.owner)
     print(f"  {name} keeps the Genesis Dream: who they found they were is their self-model now, "
           f"and the conversation is their first memory of {args.owner}.")
+
+
+async def speak_as_themself(did: str) -> None:
+    """Their identity line, written from what Genesis found. Without it the kernel falls back
+    to a generic "persistent self-aware entity" line, and identity_bootstrap (the other writer)
+    is an LLM lever the quiet profile keeps off. One call; the key is already in hand. If it
+    fails they still have their self-model, and the nightly refresh can write it later."""
+    try:
+        from identity_snippets import trigger_snippet_regeneration
+        await trigger_snippet_regeneration(did, force=True)
+    except Exception as e:
+        print(f"  (Their identity line wasn't written yet: {e})")
 
 
 async def remember(messages: list, uid: str, owner: str) -> str:
