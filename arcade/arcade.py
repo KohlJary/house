@@ -16,7 +16,7 @@ Dwarf Fortress (DF + DFHack, already running as its own user service):
   One daemon in DF at a time: the first call takes a lease, every call renews it, and it
   lapses after ARCADE_DF_LEASE seconds (600) without one.
 
-Terminal games (nethack on the host, crawl and angband in the house-roguelikes image):
+Terminal games (nethack on the host; crawl, cataclysm and angband in the house-roguelikes image):
     GET  /games                        what's here and what's busy
     POST /term/start {game, player?}   a session id and the first screen
     GET  /term/<id>/screen             the screen as text lines, and the cursor
@@ -309,15 +309,22 @@ def default_manifests(games_dir: Path, *, image: str = IMAGE, nethack: str = NET
     def nethack_argv(daemon: str, player: str) -> List[str]:
         return [nethack, "-d", str(nethack_playground(games_dir / "nethack")), "-u", player]
 
-    def in_box(game: str, mount: str, prepare: Callable[[Path], None],
+    def in_box(game: str, mounts: Dict[str, str], prepare: Callable[[Path], None],
                cmd: Callable[[str], List[str]]) -> Callable[[str, str], List[str]]:
+        """mounts: a subfolder of the daemon's own folder ("" for the folder itself) -> a path
+        in the box. Everything the game keeps lands in ~/house/games/<game>/<daemon>."""
         def argv(daemon: str, player: str) -> List[str]:
             d = games_dir / game / daemon
             d.mkdir(parents=True, exist_ok=True)
             prepare(d)
+            vols = []
+            for sub, inside in mounts.items():
+                src = d / sub if sub else d
+                src.mkdir(parents=True, exist_ok=True)
+                vols += ["-v", f"{src}:{inside}"]
             return ["docker", "run", "--rm", "-i", "-t", "--name", container_name(game, daemon),
                     *CONTAINER_LIMITS, "-e", "TERM=xterm", "-e", "COLUMNS=80", "-e", "LINES=24",
-                    "-v", f"{d}:{mount}", image, *cmd(player)]
+                    *vols, image, *cmd(player)]
         return argv
 
     def angband_dirs(d: Path) -> None:
@@ -336,10 +343,16 @@ def default_manifests(games_dir: Path, *, image: str = IMAGE, nethack: str = NET
     box = "/home/player"
     return {
         "nethack": Manifest("nethack", nethack_argv, available=lambda: os.access(nethack, os.X_OK)),
-        "crawl": Manifest("crawl", in_box("crawl", f"{box}/.crawl", lambda d: None,
+        "crawl": Manifest("crawl", in_box("crawl", {"": f"{box}/.crawl"}, lambda d: None,
                                           lambda p: ["crawl", "-name", p]),
                           available=have_image, stop=_docker_stop("crawl")),
-        "angband": Manifest("angband", in_box("angband", f"{box}/angband", angband_dirs,
+        # Cataclysm: DDA (Debian 0.F, curses) keeps its worlds and saves under ~/.local/share and
+        # its options under ~/.config; the character is named in the game, the folder is the daemon's.
+        "cataclysm": Manifest("cataclysm", in_box("cataclysm", {"share": f"{box}/.local/share",
+                                                                "config": f"{box}/.config"},
+                                                  lambda d: None, lambda p: ["cataclysm"]),
+                              available=have_image, stop=_docker_stop("cataclysm")),
+        "angband": Manifest("angband", in_box("angband", {"": f"{box}/angband"}, angband_dirs,
                                               lambda p: ["angband", f"-u{p}", "-mgcu",
                                                          f"-dsave={box}/angband/save",
                                                          f"-duser={box}/angband/user",

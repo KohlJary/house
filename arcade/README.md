@@ -11,8 +11,8 @@ nothing else: the senses and the narration live in the vessel (daemon-core
   write-back through here. One daemon at a time: each call takes or renews a lease
   that lapses after 10 minutes (`ARCADE_DF_LEASE`).
 - **NetHack** (the host's 3.6.7, one playground at `~/house/games/nethack`, so bones are
-  shared), **DCSS** and **Angband** (the `house-roguelikes` image, saves in
-  `~/house/games/<game>/<daemon>`, no network, no capabilities). One session per game;
+  shared), **DCSS**, **Cataclysm: DDA** and **Angband** (the `house-roguelikes` image, saves
+  in `~/house/games/<game>/<daemon>`, no network, no capabilities). One session per game;
   the save name is the daemon's own; idle sessions are saved and ended after 15 minutes.
 
 API and settings: the docstring at the top of `arcade.py`.
@@ -24,3 +24,8 @@ API and settings: the docstring at the top of `arcade.py`.
 Tokens: one file per daemon, its name the daemon's (`cass`, `eris`), its content the
 token, mode 600, in `~/.config/house-arcade/tokens/`. The unit is
 `systemd/house-arcade.service` (copy or link it into `~/.config/systemd/user/`).
+
+Ending a session hangs the game up. NetHack and DCSS save on hangup (DCSS checked
+2026-12-24: exit 0 after SIGHUP). Cataclysm and Angband didn't exit on hangup at their
+title screens and were removed after 10 seconds, so a daemon should save with the game's
+own command before it ends; the vessel's session text says so.

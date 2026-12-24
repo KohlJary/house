@@ -238,6 +238,12 @@ def test_launch_lines_keep_saves_per_daemon_and_boxes_closed(tmp_path, monkeypat
     assert "-uCass" in ang and "-dsave=/home/player/angband/save" in ang
     assert all((tmp_path / "games" / "angband" / "cass" / d).is_dir() for d in ("save", "user", "apex"))
     assert A.container_name("crawl", "eris") in crawl
+    cdda = m["cataclysm"].argv("eris", "Eris")
+    base = tmp_path / "games" / "cataclysm" / "eris"
+    assert f"{base / 'share'}:/home/player/.local/share" in cdda
+    assert f"{base / 'config'}:/home/player/.config" in cdda
+    assert cdda[-1] == "cataclysm" and "none" in cdda
+    assert list(m) == ["nethack", "crawl", "cataclysm", "angband"]
 
 
 @pytest.mark.skipif(not (os.environ.get("ARCADE_REAL_NETHACK") and os.access(A.NETHACK, os.X_OK)),
