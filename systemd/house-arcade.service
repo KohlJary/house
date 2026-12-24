@@ -1,0 +1,17 @@
+[Unit]
+Description=house-arcade: the house's games (Dwarf Fortress via DFHack, NetHack, DCSS, Angband), one door for every daemon's vessel
+After=network.target docker.service dwarf-fortress.service
+
+[Service]
+Type=simple
+# Listens on 127.0.0.1:8096 only (ARCADE_BIND, ARCADE_PORT). Tokens: ~/.config/house-arcade/tokens/<daemon>, mode 600.
+# Optional overrides go in ~/.config/house-arcade/arcade.env (ARCADE_DFHACK_RUN, ARCADE_DF_LUA_DIR, ARCADE_GAMES_DIR, ...).
+EnvironmentFile=-%h/.config/house-arcade/arcade.env
+ExecStart=/usr/bin/python3 %h/house/arcade/arcade.py
+# SIGTERM: every running game is hung up (and so saved) before it exits.
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
