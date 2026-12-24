@@ -269,6 +269,32 @@ class Recordings:
             self._grab = data
             return data
 
+    def close_stale(self) -> List[str]:
+        """At start-up: a session still open on disk was cut off (a crash, a kill). Ended at its
+        last write, how_it_ended says so. Never touches a session this process has open."""
+        closed = []
+        if not self.base.is_dir():
+            return closed
+        for d in self.base.iterdir():
+            mp = d / "meta.json"
+            try:
+                m = json.loads(mp.read_text(encoding="utf-8"))
+                if m.get("ended") is not None or d.name in self.live:
+                    continue
+                files = [f for f in d.iterdir() if f.is_file() and not f.name.endswith(".tmp")]
+                m["ended"] = _iso(max(f.stat().st_mtime for f in files))
+                m["how_it_ended"] = "cut off (the arcade stopped without closing it)"
+                m["bytes"] = sum(f.stat().st_size for f in files)
+                if m.get("video") and not (d / "video.mp4").is_file():
+                    m["video"] = False
+                tmp = d / "meta.json.tmp"
+                tmp.write_text(json.dumps(m, indent=1), encoding="utf-8")
+                tmp.replace(mp)
+                closed.append(d.name)
+            except (OSError, ValueError) as e:
+                log(f"{d.name}: can't close a stale session: {e}")
+        return closed
+
     # -- reading -------------------------------------------------------------------------------
 
     def path(self, rid: str) -> Path:
@@ -323,6 +349,8 @@ class Recordings:
 
 def from_env(env=os.environ, home: Path = Path.home()) -> Recordings:
     base = Path(env.get("ARCADE_REC_DIR") or home / "house/games/recordings").expanduser()
-    if env.get("ARCADE_RECORD", "1") == "0":
-        return Recordings(base, recorder=None, grab=None)
-    return Recordings(base)
+    recs = Recordings(base, recorder=None, grab=None) if env.get("ARCADE_RECORD", "1") == "0" else Recordings(base)
+    stale = recs.close_stale()
+    if stale:
+        log(f"closed {len(stale)} session(s) left open by the last run")
+    return recs

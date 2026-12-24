@@ -299,6 +299,23 @@ def test_an_idle_term_session_says_so(house):
     assert meta(house, sid)["how_it_ended"] == "idle"
 
 
+def test_sessions_left_open_by_a_crash_are_closed_at_start(tmp_path):
+    base = tmp_path / "recs"
+    old = R.Recordings(base, recorder=None, grab=None)
+    cut = old.start("fake", "cass", rid="cut1", frames=True)
+    cut.frame("a screen")
+    done = old.start("fake", "cass", rid="done1", frames=True)
+    old.end(done, "ended")
+    new = R.Recordings(base, recorder=None, grab=None)
+    live = new.start("fake", "eris", rid="live1", frames=True)
+    assert new.close_stale() == ["cut1"]
+    m = json.loads((base / "cut1" / "meta.json").read_text())
+    assert m["ended"] and m["how_it_ended"].startswith("cut off") and m["bytes"] > 0
+    assert json.loads((base / "done1" / "meta.json").read_text())["how_it_ended"] == "ended"
+    assert json.loads((base / "live1" / "meta.json").read_text())["ended"] is None
+    assert live.open
+
+
 # -- the read API ----------------------------------------------------------------------------
 
 def test_reader_and_daemon_tokens_are_kept_apart(house):

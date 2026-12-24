@@ -78,6 +78,9 @@ reader's to apply. Make a reader token:
     install -d -m 700 ~/.config/house-arcade/readers
     (umask 077; openssl rand -hex 32 > ~/.config/house-arcade/readers/babelr)
 
+A session still open on disk when the arcade starts (it crashed or was killed) is closed
+then, ended at its last write, with `how_it_ended` saying it was cut off.
+
 `ARCADE_RECORD=0` keeps the feed and frames but grabs nothing from X (no video, no
 screen.jpg). Tests: `python3 -m pytest tests/test_arcade_rec.py -q` (a fake ffmpeg), and
 `ARCADE_REAL_FFMPEG=1` for one that records two seconds of a scratch Xvfb.
