@@ -29,3 +29,55 @@ Ending a session hangs the game up. NetHack and DCSS save on hangup (DCSS checke
 2026-12-24: exit 0 after SIGHUP). Cataclysm and Angband didn't exit on hangup at their
 title screens and were removed after 10 seconds, so a daemon should save with the game's
 own command before it ends; the vessel's session text says so.
+
+## Recordings
+
+Every session is recorded, for watching later and live (the Babelr Arcade plugin reads
+them; the contract is the docstring of `arcade/recordings.py` plus the routes below). A
+session is one DF lease (taken, then released or lapsed) or one terminal session (start
+to end). One folder each in `~/house/games/recordings/<session_id>/` (`ARCADE_REC_DIR`):
+
+- `meta.json`: id, game (`dwarf_fortress` or the terminal game's name), daemon, started,
+  ended, sharing, share_ok, video, frames, bytes, how_it_ended. Written at the start and
+  the end (bytes at the end); sharing and share_ok follow the feed.
+- `feed.jsonl`: the vessel's feed events, as sent, each with `t` (seconds since the
+  session started, the arcade's clock). A private note arrives as a flag and stays one.
+- `video.mp4`: DF only. ffmpeg x11grab of DF's display (`:78`, 1280x960, 10 fps, h264
+  crf 32), started when a lease is taken and stopped with `q` on its stdin when it ends,
+  so the file is finished (ffmpeg 8.0 here ignored SIGINT under x11grab; SIGINT, TERM
+  and KILL are the fallbacks). One recorder at a time. No ffmpeg, or a failing one, is
+  logged and play goes on with `video: false`. Measured 2026-12-24: about 75 KB a
+  minute of an idle DF screen, about 4.8 MB a minute of full-screen motion (a test
+  pattern), so a busy fort lands between.
+- `frames.jsonl`: terminal games. `{"t", "screen"}` whenever the screen changes, at
+  most about 4 a second (the last screen of each call is always kept).
+
+The feed in, with a daemon's token: `POST /feed {"kind": "look|act|note|end", ...}` goes
+to the caller's open session (409 if none). Two keys belong to the session rather than
+the event and aren't written into the line: `sharing` (into meta) and `game`
+(`dwarf_fortress`, a game's name or `term_game`: which session, when a daemon has DF and
+a terminal game open at once).
+
+The read API, with a reader's token (`~/.config/house-arcade/readers/<name>`, mode 600;
+a file others can read doesn't count). Reader tokens open only these routes and daemon
+tokens open none of them; a token in both folders opens nothing.
+
+    GET /rec/sessions?daemon=&game=&limit=   {"sessions": [meta, ...]}, newest first
+    GET /rec/<id>                            meta
+    GET /rec/<id>/feed                       {"events": [...]}
+    GET /rec/<id>/frames                     {"frames": [...]}
+    GET /rec/<id>/video.mp4                  the file, with Range (206); 404 while recording
+    GET /live                                {"sessions": [meta of each open session]}
+    GET /live/<id>/screen.jpg                DF: its display now (grabbed at most every 2s, shared)
+    GET /live/<id>/screen                    a terminal game: {"t", "screen"}, the latest
+    GET /live/<id>/feed?since=<n>            {"events": events[n:], "next": len}
+
+The arcade serves everything to a reader; sharing (yes, ask, no, share_ok) is the
+reader's to apply. Make a reader token:
+
+    install -d -m 700 ~/.config/house-arcade/readers
+    (umask 077; openssl rand -hex 32 > ~/.config/house-arcade/readers/babelr)
+
+`ARCADE_RECORD=0` keeps the feed and frames but grabs nothing from X (no video, no
+screen.jpg). Tests: `python3 -m pytest tests/test_arcade_rec.py -q` (a fake ffmpeg), and
+`ARCADE_REAL_FFMPEG=1` for one that records two seconds of a scratch Xvfb.

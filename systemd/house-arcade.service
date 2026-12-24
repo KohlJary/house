@@ -5,6 +5,8 @@ After=network.target docker.service dwarf-fortress.service
 [Service]
 Type=simple
 # Listens on 127.0.0.1:8096 only (ARCADE_BIND, ARCADE_PORT). Tokens: ~/.config/house-arcade/tokens/<daemon>, mode 600.
+# Reader tokens (the recordings' read API): ~/.config/house-arcade/readers/<name>, mode 600.
+# Recordings: ~/house/games/recordings (ARCADE_REC_DIR); DF video needs ffmpeg and DF's Xvfb on :78.
 # Optional overrides go in ~/.config/house-arcade/arcade.env (ARCADE_DFHACK_RUN, ARCADE_DF_LUA_DIR, ARCADE_GAMES_DIR, ...).
 EnvironmentFile=-%h/.config/house-arcade/arcade.env
 ExecStart=/usr/bin/python3 %h/house/arcade/arcade.py
