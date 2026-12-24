@@ -76,6 +76,7 @@ services:
       # The dark-house daily report (vessel dark_house/), for RoboKohl's morning summary; lever follows the profile.
       DARK_HOUSE_DIR: /dark-house
       CASS_FEATURE_DARK_HOUSE_REPORT: ${CASS_FEATURE_DARK_HOUSE_REPORT:-}
+      CASS_FEATURE_GAMES: ${CASS_FEATURE_GAMES:-}
       # Drive levers (plumbing, Kohl 2026-12-24); empty means the profile's default.
       CASS_FEATURE_GOALS_BLOCK: ${CASS_FEATURE_GOALS_BLOCK:-}
       CASS_FEATURE_GOAL_WEIGHTED_DAY: ${CASS_FEATURE_GOAL_WEIGHTED_DAY:-}
