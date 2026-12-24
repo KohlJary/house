@@ -73,6 +73,9 @@ services:
       BUDGET_SHARE_USD_REFLECTION: ${BUDGET_SHARE_USD_REFLECTION:-}
       # The daemon's stated choice about streaming game notes (vessel games/sharing.py); her own setting wins.
       GAME_NOTES_SHAREABLE: ${GAME_NOTES_SHAREABLE:-}
+      # The dark-house daily report (vessel dark_house/), for RoboKohl's morning summary; lever follows the profile.
+      DARK_HOUSE_DIR: /dark-house
+      CASS_FEATURE_DARK_HOUSE_REPORT: ${CASS_FEATURE_DARK_HOUSE_REPORT:-}
       # Drive levers (plumbing, Kohl 2026-12-24); empty means the profile's default.
       CASS_FEATURE_GOALS_BLOCK: ${CASS_FEATURE_GOALS_BLOCK:-}
       CASS_FEATURE_GOAL_WEIGHTED_DAY: ${CASS_FEATURE_GOAL_WEIGHTED_DAY:-}
@@ -161,6 +164,7 @@ services:
       BABELR_POLL_SECONDS: '5'
     volumes:
       - data:/data
+      - ${HOUSE_DARK_HOUSE:-~/house/reports/dark-house}:/dark-house
       - ${MEMBER_DIR:?}:/member:ro
       - ${HOUSE_SHARED:-./shared}:/shared
       - ${HOUSE_WIKI_MIRROR:-~/.local/share/chapter-house/wiki}:/house-wiki:ro
