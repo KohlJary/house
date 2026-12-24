@@ -251,3 +251,19 @@ def test_real_nethack_starts_in_a_scratch_playground(tmp_path):
         assert (tmp_path / "games" / "nethack" / "nhdat").exists()
     finally:
         term.close_all()
+
+
+# -- the map hook: DF's onMapLoad/onMapUnload write house-state.txt; reading it calls nothing in DF
+
+def test_map_state_reads_the_hook_file_and_calls_nothing_in_df(house):
+    run = house.tmp / "game" / "dfhack-run"
+    run.parent.mkdir()
+    run.write_text("")
+    house.df.command = [sys.executable, str(run)]
+    assert house.call("GET", "/df/map")[1] == {"known": False, "map": False, "at": 0}
+    (run.parent / "house-state.txt").write_text("map 1798141480\n")
+    assert house.call("GET", "/df/map")[1] == {"known": True, "map": True, "at": 1798141480}
+    (run.parent / "house-state.txt").write_text("none 1798141999\n")
+    assert house.call("GET", "/df/map")[1]["map"] is False
+    assert house.call("GET", "/df/map", token=None)[0] == 401
+    assert df_calls(house.log) == []

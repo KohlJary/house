@@ -9,6 +9,7 @@ ARCADE_TOKENS_DIR (~/.config/house-arcade/tokens/<daemon>, mode 600).
 
 Dwarf Fortress (DF + DFHack, already running as its own user service):
     GET  /df/status                    is DF answering, and is it free (or yours)
+    GET  /df/map                       is a map loaded (DF's own hook file; no call into DF)
     POST /df/run {script, args}        one of the six connector scripts, nothing else:
                                        screen, situation, path, key, click, click_text
     POST /df/release                   give DF back before the lease runs out
@@ -222,6 +223,16 @@ class DwarfFortress:
             except GameDown:
                 up = False
             return {"up": up, "free": free, "yours": holder == daemon}
+
+    def map_state(self) -> Dict[str, Any]:
+        """DF's map state from the house-state.txt its onMapLoad/onMapUnload hooks write (DF_HOME's
+        dfhack-config/scripts/house-state.lua): no call into DF, so a vessel can wait out a load
+        without slowing it. known False when there's no hook file."""
+        try:
+            word, at = (Path(self.command[-1]).parent / "house-state.txt").read_text().split()[:2]
+            return {"known": True, "map": word == "map", "at": int(at)}
+        except (TypeError, OSError, ValueError, IndexError):
+            return {"known": False, "map": False, "at": 0}
 
     def release(self, daemon: str) -> bool:
         with self._lock:
@@ -486,6 +497,8 @@ class Arcade:
         if parts[:1] == ["df"]:
             if method == "GET" and parts == ["df", "status"]:
                 return self.df.status(daemon)
+            if method == "GET" and parts == ["df", "map"]:
+                return self.df.map_state()
             if method == "POST" and parts == ["df", "run"]:
                 return self.df.run(daemon, str(body.get("script") or ""), body.get("args") or [])
             if method == "POST" and parts == ["df", "release"]:

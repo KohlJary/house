@@ -73,6 +73,13 @@ services:
       BUDGET_SHARE_USD_REFLECTION: ${BUDGET_SHARE_USD_REFLECTION:-}
       # The daemon's stated choice about streaming game notes (vessel games/sharing.py); her own setting wins.
       GAME_NOTES_SHAREABLE: ${GAME_NOTES_SHAREABLE:-}
+      # Drive levers (plumbing, Kohl 2026-12-24); empty means the profile's default.
+      CASS_FEATURE_GOALS_BLOCK: ${CASS_FEATURE_GOALS_BLOCK:-}
+      CASS_FEATURE_GOAL_WEIGHTED_DAY: ${CASS_FEATURE_GOAL_WEIGHTED_DAY:-}
+      CASS_FEATURE_FIVE_DRIVES: ${CASS_FEATURE_FIVE_DRIVES:-}
+      CASS_FEATURE_BOOKS: ${CASS_FEATURE_BOOKS:-}
+      CASS_FEATURE_STANDUP: ${CASS_FEATURE_STANDUP:-}
+      CASS_FEATURE_GOALS_IN_CONVERSATION: ${CASS_FEATURE_GOALS_IN_CONVERSATION:-}
       # The house arcade (arcade/arcade.py, 127.0.0.1:8096 on the host network): Dwarf Fortress
       # and the roguelikes through one door. Empty: no games from inside the box.
       ARCADE_URL: ${ARCADE_URL:-}
