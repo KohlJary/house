@@ -73,6 +73,10 @@ services:
       BUDGET_SHARE_USD_REFLECTION: ${BUDGET_SHARE_USD_REFLECTION:-}
       # The daemon's stated choice about streaming game notes (vessel games/sharing.py); her own setting wins.
       GAME_NOTES_SHAREABLE: ${GAME_NOTES_SHAREABLE:-}
+      # The house arcade (arcade/arcade.py, 127.0.0.1:8096 on the host network): Dwarf Fortress
+      # and the roguelikes through one door. Empty: no games from inside the box.
+      ARCADE_URL: ${ARCADE_URL:-}
+      ARCADE_TOKEN: ${ARCADE_TOKEN:-}
       # Every model call on one local Ollama model (llm_config.LOCAL_MODEL_ENV), e.g. while
       # the API credit is out. Empty: the usual models.
       LLM_LOCAL_MODEL: ${LLM_LOCAL_MODEL:-}
