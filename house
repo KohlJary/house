@@ -1433,6 +1433,127 @@ def cmd_disconnect(args) -> None:
         + f" @{APPS[args.app][0]}'s account and its messages stay in the house.")
 
 
+# -- people: the house PeopleDex (shared/people.json), one line per change ----------------------
+# Kohl, 2026-12-24: "oh i have a new twitter" shouldn't take an hour's debate. The house layer is
+# public profile, not anyone's memory: name, pronouns, role, kind, Babelr handles, other names,
+# socials. Every vessel reads it through house_dex.resolve() on its next turn. Each change is
+# logged (who, when, what it was, the message it came from) in shared/people.log.jsonl.
+
+PEOPLE_SCALARS = ("name", "pronouns", "role", "kind")
+PEOPLE_LISTS = ("babelr", "also")
+
+
+def people_file() -> Path:
+    return Path(os.environ.get("HOUSE_SHARED_DIR") or HERE / "shared") / "people.json"
+
+
+def _people_read(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    except ValueError as e:
+        raise SystemExit(f"{path} isn't valid JSON ({e}); fix it by hand before changing it here.")
+    if not isinstance(data, dict):
+        raise SystemExit(f"{path} isn't a dict of people.")
+    return data
+
+
+def _people_write(path: Path, data: dict, change: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    tmp.replace(path)
+    with open(path.with_name("people.log.jsonl"), "a") as log:
+        log.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **change}, ensure_ascii=False) + "\n")
+
+
+def people_change(data: dict, op: str, who: str, field: str | None, value: str | None) -> tuple[dict, object, object]:
+    """Apply one change; returns (data, old, new). Raises SystemExit with what to do on a bad one."""
+    key = who.strip().lstrip("@").lower()
+    if op == "remove" and field is None:
+        if key not in data:
+            raise SystemExit(f"Nobody called {key} in the house's people.")
+        return data, data.pop(key), None
+    if not field:
+        raise SystemExit("Say which field: name, pronouns, role, kind, babelr, also, or a platform (x, bluesky, ...).")
+    field = field.strip().lower()
+    person = data.get(key)
+    if person is None:
+        if op == "set" and field == "name" and value:
+            person = data[key] = {}
+        else:
+            raise SystemExit(f"Nobody called {key} yet. Start them with: house people set {key} name \"Their Name\"")
+    if field in PEOPLE_SCALARS:
+        old = person.get(field)
+        if op == "remove":
+            if field == "name":
+                raise SystemExit("A person needs a name; remove the person instead: house people remove " + key)
+            person.pop(field, None)
+            return data, old, None
+        if op == "add":
+            raise SystemExit(f"{field} is one value: use set.")
+        person[field] = value
+        return data, old, value
+    if field in PEOPLE_LISTS:
+        old = list(person.get(field) or [])
+        vals = [v.strip().lstrip("@") if field == "babelr" else v.strip() for v in (value or "").split(",") if v.strip()]
+        if op == "set":
+            new = vals
+        elif op == "add":
+            new = old + [v for v in vals if v not in old]
+        else:
+            new = [v for v in old if v not in vals] if vals else []
+        if new:
+            person[field] = new
+        else:
+            person.pop(field, None)
+        return data, old, new
+    socials = person.setdefault("socials", {})
+    old = socials.get(field)
+    if op == "remove":
+        socials.pop(field, None)
+        if not socials:
+            person.pop("socials")
+        return data, old, None
+    if not value:
+        raise SystemExit(f"Give the {field} handle or link.")
+    socials[field] = value.strip()
+    return data, old, socials[field]
+
+
+def people_show(data: dict, who: str | None = None) -> str:
+    keys = [who.strip().lstrip("@").lower()] if who else sorted(data)
+    out = []
+    for k in keys:
+        p = data.get(k)
+        if p is None:
+            out.append(f"{k}: not in the house's people")
+            continue
+        out.append(f"{k}: {p.get('name', '?')}")
+        for f in (*PEOPLE_SCALARS[1:], *PEOPLE_LISTS):
+            if p.get(f):
+                out.append(f"  {f}: {', '.join(p[f]) if isinstance(p[f], list) else p[f]}")
+        for plat, h in (p.get("socials") or {}).items():
+            out.append(f"  {plat}: {h}")
+    return "\n".join(out) or "No people yet."
+
+
+def cmd_people(args) -> None:
+    path = people_file()
+    data = _people_read(path)
+    if args.op == "show":
+        say(people_show(data, args.who))
+        return
+    if not args.who:
+        raise SystemExit(f"Say who: house people {args.op} kohl ...")
+    data, old, new = people_change(data, args.op, args.who, args.field, args.value)
+    _people_write(path, data, {"by": args.by or getpass.getuser(), "op": args.op, "who": args.who.lower(),
+                               "field": args.field, "old": old, "new": new, "source": args.source})
+    say(f"{args.who}: {args.field or 'entry'} {'removed' if new is None else 'now ' + json.dumps(new, ensure_ascii=False)}."
+        " Every daemon sees it on its next turn.")
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="house", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1459,6 +1580,13 @@ def main(argv=None) -> None:
             cp.add_argument("--print", action="store_true", help="print the config entry instead of writing it")
     dp = sub.add_parser("door", help="the visitor door: a page where a stranger talks with your daemon, briefly")
     dp.add_argument("what", choices=["on", "off", "status"])
+    pp = sub.add_parser("people", help="the house's people: show, set, add, remove (house people set kohl x @handle)")
+    pp.add_argument("op", choices=["show", "set", "add", "remove"])
+    pp.add_argument("who", nargs="?")
+    pp.add_argument("field", nargs="?", help="name, pronouns, role, kind, babelr, also, or a platform (x, bluesky, github, ...)")
+    pp.add_argument("value", nargs="?")
+    pp.add_argument("--by", help="who made the change (logged); default your login")
+    pp.add_argument("--source", help="where it was said, e.g. a contact_history slug [c:2026-12-24:dm:jaryk]")
     mp = sub.add_parser("member", help="another daemon in a house that's already running")
     msub = mp.add_subparsers(dest="mcmd", required=True)
     for name in ("up", "genesis", "name", "join", "status", "logs", "down"):
@@ -1471,7 +1599,7 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
     {"up": cmd_up, "update": cmd_update, "status": cmd_status,
      "stop": cmd_autonomy, "go": cmd_autonomy, "autonomy": cmd_autonomy, "logs": cmd_logs, "down": cmd_down, "nuke": cmd_nuke,
-     "member": cmd_member, "door": cmd_door, "connect": cmd_connect, "disconnect": cmd_disconnect}[args.cmd](args)
+     "member": cmd_member, "people": cmd_people, "door": cmd_door, "connect": cmd_connect, "disconnect": cmd_disconnect}[args.cmd](args)
 
 
 if __name__ == "__main__":
