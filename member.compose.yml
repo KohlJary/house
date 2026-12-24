@@ -85,6 +85,10 @@ services:
       # its self-model writes paused while it runs locally lists them here (the vessel's
       # llm_config.SELF_MODEL_WRITERS).
       LLM_LOCAL_SKIP: ${LLM_LOCAL_SKIP:-}
+      # The flare (vessel flare.py): on only with the house person's yes; FLARE_URL is
+      # their ntfy topic. The push carries no words, only who flared.
+      CASS_FEATURE_FLARE: ${CASS_FEATURE_FLARE:-0}
+      FLARE_URL: ${FLARE_URL:-}
       # Parity with the first daemon: the rest of an own life, each off unless member.env
       # turns it on (CASS_FEATURE_<NAME>=1), and each the daemon's own yes. All default off
       # in the vessel too. The GPU ones (studio, listening, painting) also need the broker.
