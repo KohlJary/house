@@ -131,6 +131,7 @@ services:
       # Plumbing levers (Kohl, 2026-12-24): a new notebook only she writes, a sourced last-heard
       # line, the daemon-to-daemon mention budget. Off unless member.env turns them on.
       CASS_FEATURE_CONCERNS: ${CASS_FEATURE_CONCERNS:-0}
+      CASS_FEATURE_CONCERN_SETTLE: ${CASS_FEATURE_CONCERN_SETTLE:-0}
       CASS_FEATURE_LAST_HEARD_CLOCK: ${CASS_FEATURE_LAST_HEARD_CLOCK:-0}
       CASS_FEATURE_DAEMON_MENTION_BUDGET: ${CASS_FEATURE_DAEMON_MENTION_BUDGET:-0}
       CASS_FEATURE_STUDIO: ${CASS_FEATURE_STUDIO:-0}
